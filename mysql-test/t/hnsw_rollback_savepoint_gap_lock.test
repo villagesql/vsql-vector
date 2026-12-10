@@ -1,0 +1,62 @@
+# With an HNSW index (vsql-vector), a transaction deletes a row, sets a
+# savepoint, inserts the same primary key again and rolls back to the savepoint.
+# The rollback removes the mapping B-tree record of the insert. It must not
+# convert the implicit lock to a gap lock on the next record (the supremum), as
+# the mapping B-tree takes no record locks. Another session inserts a row whose
+# mapping B-tree record goes into the same gap (vector references only grow). The
+# insert must not take an insert intention lock, so it does not wait. Once the
+# transaction rolls back, row 2 is back, and KNN reads must return rows 3, 2 and
+# 11 once each. Concurrent transactions also delete and update rows in
+# neighbouring gaps. They must not wait, and the index must hold no lock.
+
+SET PERSIST vsql_allow_preview_extensions = ON;
+
+INSTALL EXTENSION vsql_vector;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,3,0]');
+
+--connect (con1, localhost, root,,)
+START TRANSACTION;
+DELETE FROM t WHERE id = 2;
+SAVEPOINT sp;
+INSERT INTO t VALUES (2, '[0,0,0,5]');
+ROLLBACK TO SAVEPOINT sp;
+
+--echo # No lock on the supremum of the index after the partial rollback
+SELECT COUNT(*) AS supremum_locks FROM performance_schema.data_locks
+  WHERE object_name = 't' AND index_name = 'idx_v' AND lock_data = 'supremum pseudo-record';
+
+--echo # Another session inserts, and does not wait for the transaction
+--connect (con2, localhost, root,,)
+INSERT INTO t VALUES (11, '[4,0,0,0]');
+--echo # The index took no insert intention lock, and nothing waits
+SELECT COUNT(*) AS ii_locks FROM performance_schema.data_locks
+  WHERE object_name = 't' AND index_name = 'idx_v' AND lock_mode LIKE '%INSERT_INTENTION%';
+SELECT COUNT(*) AS lock_waits FROM performance_schema.data_lock_waits;
+--echo # Concurrent delete and update in neighbouring gaps do not wait or take locks on the index
+--connection con2
+BEGIN;
+DELETE FROM t WHERE id = 1;
+UPDATE t SET v = '[0,0,0,1]' WHERE id = 3;
+SELECT COUNT(*) AS idx_locks FROM performance_schema.data_locks
+  WHERE object_name = 't' AND index_name = 'idx_v';
+SELECT COUNT(*) AS lock_waits FROM performance_schema.data_lock_waits;
+COMMIT;
+
+--echo # The transaction rolls back
+--connection con1
+ROLLBACK;
+--disconnect con1
+
+--disconnect con2
+
+--connection default
+--source include/villagesql/wait_innodb_history_purged.inc
+SELECT id FROM t IGNORE INDEX (idx_v) ORDER BY id;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+
+DROP TABLE t;
+UNINSTALL EXTENSION vsql_vector;
+SET PERSIST vsql_allow_preview_extensions = OFF;
+RESET PERSIST vsql_allow_preview_extensions;

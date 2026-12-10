@@ -1,0 +1,25 @@
+SET PERSIST vsql_allow_preview_extensions = ON;
+INSTALL EXTENSION vsql_vector;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+# An insert stops after its clustered record is committed
+SET DEBUG_SYNC = 'villagesql_ins_clust_before_column_insert SIGNAL ins_stopped WAIT_FOR ins_go';
+INSERT INTO t VALUES (3, '[0,0,3,0]');
+SET DEBUG_SYNC = 'now WAIT_FOR ins_stopped';
+# READ UNCOMMITTED reads the column, and skips the row of the insert
+SET SESSION TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+SELECT id FROM t WHERE vsql_vector.l2_distance(v, '[0,0,0,0]') > 0 ORDER BY id;
+id
+1
+2
+SET DEBUG_SYNC = 'now SIGNAL ins_go';
+SET DEBUG_SYNC = 'RESET';
+SELECT id FROM t WHERE vsql_vector.l2_distance(v, '[0,0,0,0]') > 0 ORDER BY id;
+id
+1
+2
+3
+DROP TABLE t;
+UNINSTALL EXTENSION vsql_vector;
+SET PERSIST vsql_allow_preview_extensions = OFF;
+RESET PERSIST vsql_allow_preview_extensions;
