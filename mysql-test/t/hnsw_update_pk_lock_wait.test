@@ -1,0 +1,67 @@
+# With an HNSW index (vsql-vector), an UPDATE of the primary key inserts the
+# new row and delete-marks the old one. When the insert waits for a lock on the
+# new key, InnoDB runs the insert step again after the wait, and the vector of
+# the old row must be delete-marked once only: the column store asserts on a
+# value that is already marked as deleted. After the wait, the UPDATE succeeds
+# if the other transaction rolled back, and fails with a duplicate key error,
+# leaving the row as it was, if the other transaction committed.
+
+SET PERSIST vsql_allow_preview_extensions = ON;
+
+INSTALL EXTENSION vsql_vector;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,3,0]');
+
+--echo # The other transaction rolls back
+--connect (con1, localhost, root,,)
+START TRANSACTION;
+INSERT INTO t VALUES (100, '[0,0,0,4]');
+
+--connect (con2, localhost, root,,)
+--send UPDATE t SET id = 100 WHERE id = 1
+
+--connection default
+--let $wait_condition = SELECT COUNT(*) >= 1 FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'
+--source include/wait_condition.inc
+
+--connection con1
+ROLLBACK;
+
+--connection con2
+--reap
+
+--connection default
+SELECT id FROM t IGNORE INDEX (idx_v) ORDER BY id;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+
+--echo # The other transaction commits
+--connection con1
+START TRANSACTION;
+INSERT INTO t VALUES (101, '[0,0,0,5]');
+
+--connection con2
+--send UPDATE t SET id = 101 WHERE id = 2
+
+--connection default
+--let $wait_condition = SELECT COUNT(*) >= 1 FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'
+--source include/wait_condition.inc
+
+--connection con1
+COMMIT;
+--disconnect con1
+
+--connection con2
+--error ER_DUP_ENTRY
+--reap
+--disconnect con2
+
+--connection default
+--source include/villagesql/wait_innodb_history_purged.inc
+SELECT id FROM t IGNORE INDEX (idx_v) ORDER BY id;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+
+DROP TABLE t;
+UNINSTALL EXTENSION vsql_vector;
+SET PERSIST vsql_allow_preview_extensions = OFF;
+RESET PERSIST vsql_allow_preview_extensions;
