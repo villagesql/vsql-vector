@@ -123,5 +123,4 @@ id	vec
 # Clean up
 DROP TABLE embeddings;
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;

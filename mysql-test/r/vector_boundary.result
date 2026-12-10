@@ -107,5 +107,4 @@ ERROR 42000: VECTOR: Dimension 3073 exceeds maximum allowed (3072) near 'SVECTOR
 ) ENGINE=InnoDB' at line 3
 # Boundary test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;

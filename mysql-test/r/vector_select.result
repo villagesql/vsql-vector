@@ -340,5 +340,4 @@ DROP TABLE vector_test;
 DROP TABLE vector_nullable_test;
 # SVECTOR select test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;

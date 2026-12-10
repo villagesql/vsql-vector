@@ -188,5 +188,4 @@ id	name	vec1_str	vec2_str	value
 DROP TABLE vector_rollback_test;
 # SVECTOR rollback test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;

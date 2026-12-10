@@ -123,5 +123,4 @@ rt	k3	0	c	vsql_vector	0.0.1	hnsw_inner_product
 # ... and here
 DROP TABLE rt;
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;
