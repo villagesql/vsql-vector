@@ -1,0 +1,47 @@
+# A READ UNCOMMITTED read of a row that is being inserted must skip the row when
+# its column store value is not stored yet (vsql-vector, no index).
+#
+# The insert commits the mini-transaction of the clustered record, and only then
+# stores the value of the SVECTOR column and writes its reference into the
+# record. A READ UNCOMMITTED reader in between sees the record with the
+# reference not set. For an InnoDB BLOB that is not written yet, the reader
+# skips the row. The fetch of the column store value must do the same, and not
+# read an unset reference.
+#
+SET PERSIST vsql_allow_preview_extensions = ON;
+
+--source include/have_debug.inc
+--source include/have_debug_sync.inc
+
+INSTALL EXTENSION vsql_vector;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+
+--echo # An insert stops after its clustered record is committed
+--connect (con1, localhost, root,,)
+SET DEBUG_SYNC = 'villagesql_ins_clust_before_column_insert SIGNAL ins_stopped WAIT_FOR ins_go';
+--send INSERT INTO t VALUES (3, '[0,0,3,0]')
+
+--connection default
+SET DEBUG_SYNC = 'now WAIT_FOR ins_stopped';
+
+--echo # READ UNCOMMITTED reads the column, and skips the row of the insert
+--connect (con2, localhost, root,,)
+SET SESSION TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
+SELECT id FROM t WHERE vsql_vector.l2_distance(v, '[0,0,0,0]') > 0 ORDER BY id;
+--disconnect con2
+
+--connection default
+SET DEBUG_SYNC = 'now SIGNAL ins_go';
+
+--connection con1
+--reap
+--disconnect con1
+
+--connection default
+SET DEBUG_SYNC = 'RESET';
+SELECT id FROM t WHERE vsql_vector.l2_distance(v, '[0,0,0,0]') > 0 ORDER BY id;
+DROP TABLE t;
+UNINSTALL EXTENSION vsql_vector;
+SET PERSIST vsql_allow_preview_extensions = OFF;
+RESET PERSIST vsql_allow_preview_extensions;
