@@ -245,5 +245,4 @@ db_name	table_name	index_name	extension_name	extension_version	index_type_name	i
 table_name	index_name	key_position	column_name	extension_name	extension_version	profile_name
 # HNSW create/drop index lifecycle test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;

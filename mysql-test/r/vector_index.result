@@ -24,5 +24,4 @@ ERROR HY000: InnoDB: Indexing for types with column storage is supported only wi
 DROP TABLE t3;
 # SVECTOR index test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;

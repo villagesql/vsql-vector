@@ -69,5 +69,4 @@ table_count
 0
 # SVECTOR create test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
 RESET PERSIST vsql_allow_preview_extensions;
