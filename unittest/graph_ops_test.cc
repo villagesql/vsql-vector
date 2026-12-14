@@ -1060,7 +1060,7 @@ void test_mark_delete_get_next_level_failure_propagates() {
 
 // ================================ remove =================================
 
-void test_remove_severs_edges_without_orphaning_safe_neighbours() {
+void test_remove_reconnects_the_neighbours_it_linked() {
   MockGraph g;
   // 0-1-2-3-4 line, plus leaf 5 hanging off of 2 (5's only edge).
   for (int id = 0; id <= 4; ++id) {
@@ -1085,14 +1085,14 @@ void test_remove_severs_edges_without_orphaning_safe_neighbours() {
   // 2 is fully gone.
   assert(g.present[0].count(2) == 0);
   assert(g.adjacency[0].count(2) == 0 || g.adjacency[0][2].empty());
-  // 3 had another edge (to 4), so it was severed from 2 without needing
-  // repair -- 2 simply disappears from its adjacency.
-  assert((g.adjacency[0][3] == std::vector<int>{4}));
-  // 5's only edge was to 2, so it must have been repaired: linked to its
-  // nearest surviving neighbour (1). 1 keeps its original edge to 0 and
-  // gains the reciprocal of that repair.
+  // 5's only edge was to 2, so it was repaired as an orphan: linked to its
+  // nearest surviving neighbour (1), which gains the reciprocal.
   assert((g.adjacency[0][5] == std::vector<int>{1}));
-  assert((g.adjacency[0][1] == std::vector<int>{0, 5}));
+  // 3 kept its edge to 4, but 2 was its only path to 0, 1 and 5. It is
+  // reconnected from 2's other former neighbours (1 and 5) and gains an edge
+  // to 1, so the line stays connected. 1 keeps its edges to 0 and 5.
+  assert((g.adjacency[0][3] == std::vector<int>{4, 1}));
+  assert((g.adjacency[0][1] == std::vector<int>{0, 5, 3}));
   // 2 wasn't the entry point, so no upgrade was needed.
   assert(g.upgrade_calls == 0);
   assert(g.entry_points.front().id == 0);
@@ -1260,7 +1260,7 @@ int main() {
   test_mark_delete_failure_propagates();
   test_mark_delete_get_next_level_failure_propagates();
 
-  test_remove_severs_edges_without_orphaning_safe_neighbours();
+  test_remove_reconnects_the_neighbours_it_linked();
   test_remove_sole_entry_point_selects_survivor_as_replacement();
   test_remove_only_element_clears_entry_point();
   test_remove_non_sole_entry_point_needs_no_upgrade();

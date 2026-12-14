@@ -348,6 +348,10 @@ bool GraphOperations<Graph>::remove(const Node &target_node,
       if (m_graph.incoming_neighbours(current, level, orphaned)) {
         return true;
       }
+      // The neighbours that kept a link of their own, reconnected below after
+      // the orphans: current may have been their only path to the rest of the
+      // graph.
+      const std::vector<Node> survivors = unlinked;
       // TODO(villagesql-indexing): Validate/repair stale incoming links on
       // all surviving neighbours, not just those orphaned by this removal.
       // Such links may be left behind by a failure while replacing neighbours.
@@ -391,6 +395,64 @@ bool GraphOperations<Graph>::remove(const Node &target_node,
         // Grows the entry point pool for subsequent orphans as this
         // level's repaired core expands.
         unlinked.push_back(orphan);
+      }
+
+      // Reconnect the surviving neighbours, so that the parts of the graph
+      // current linked stay connected. The candidates are current's other
+      // former neighbours alone (no graph search, as in shrink_neighbours()).
+      // A survivor keeps its own links and gains the new ones, up to Mmax: a
+      // link dropped here could be the only one to a node.
+      std::vector<Node> kept;
+      for (const Node &survivor : survivors) {
+        candidates.clear();
+        for (const Node &c : unlinked) {
+          if (c.key() != survivor.key()) {
+            candidates.push_back(c);
+          }
+        }
+        if (candidates.empty()) {
+          continue;
+        }
+        layer.reset(survivor);
+        if (layer.seed(candidates, level)) {
+          return true;
+        }
+        new_neighbours.clear();
+        if (consume_heuristic(layer, m_graph.M(), new_neighbours)) {
+          return true;
+        }
+        kept.clear();
+        if (m_graph.neighbours(survivor, level, kept)) {
+          return true;
+        }
+        const size_t n_kept = kept.size();
+        for (const Node &n : new_neighbours) {
+          if (kept.size() >= m_graph.Mmax(level)) {
+            break;
+          }
+          bool present = false;
+          for (const Node &k : kept) {
+            if (k.key() == n.key()) {
+              present = true;
+              break;
+            }
+          }
+          if (!present) {
+            kept.push_back(n);
+          }
+        }
+        if (kept.size() == n_kept) {
+          continue;
+        }
+        new_neighbours = kept;
+        overflowed.clear();
+        if (m_graph.replace_neighbours(survivor, level, new_neighbours,
+                                       overflowed)) {
+          return true;
+        }
+        if (shrink_neighbours(layer, survivor, level, overflowed)) {
+          return true;
+        }
       }
 
       if (!replacement && !unlinked.empty()) {
