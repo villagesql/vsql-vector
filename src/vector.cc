@@ -616,8 +616,7 @@ constexpr auto SVECTOR = vsql::make_type<kSVectorTypeName>()
                              .max_persisted_length(kSVectorMaxPersistedLength)
 
                              // Data conversion and compare
-                             .params<SVectorParams, &SVectorParams::parse,
-                                     &SVectorParams::to_strings>()
+                             .params<SVectorParams>()
                              .from_string<svector_from_string>()
                              .to_string<svector_to_string>()
                              .compare<svector_compare>()
