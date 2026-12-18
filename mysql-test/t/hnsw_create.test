@@ -20,7 +20,7 @@ CREATE TABLE t1 (
   e SVECTOR(8) NOT NULL,
   INDEX idx_a (a) USING EXTENDED(hnsw),
   INDEX idx_b (b hnsw_cosine) USING EXTENDED(hnsw) WITH (M = 8, ef_construction = 64),
-  INDEX idx_c (c vsql_vector.hnsw_inner_product) USING EXTENDED(vsql_vector.hnsw)
+  INDEX idx_c (c vsql_vector.hnsw_inner_product DESC) USING EXTENDED(vsql_vector.hnsw)
 ) ENGINE=InnoDB;
 
 SHOW CREATE TABLE t1;
@@ -74,7 +74,7 @@ SHOW CREATE TABLE t2;
 --source include/villagesql/query_custom_indexes.inc
 
 --echo # --- ALTER TABLE ADD INDEX: HNSW index on a not-yet-indexed column ---
-ALTER TABLE t2 ADD INDEX idx_z (z hnsw_inner_product) USING EXTENDED(hnsw);
+ALTER TABLE t2 ADD INDEX idx_z (z hnsw_inner_product DESC) USING EXTENDED(hnsw);
 SHOW CREATE TABLE t2;
 --source include/villagesql/query_custom_indexes.inc
 

@@ -77,7 +77,7 @@ b SVECTOR(4) NOT NULL,
 c SVECTOR(4) NOT NULL,
 INDEX k1 (a) USING EXTENDED(hnsw),
 INDEX k2 (b hnsw_cosine) USING EXTENDED(hnsw) WITH (M = 8, ef_construction = 64),
-INDEX k3 (c hnsw_inner_product) USING EXTENDED(vsql_vector.hnsw) COMMENT 'note'
+INDEX k3 (c hnsw_inner_product DESC) USING EXTENDED(vsql_vector.hnsw) COMMENT 'note'
 ) ENGINE=InnoDB;
 SHOW CREATE TABLE rt;
 Table	Create Table
@@ -89,7 +89,7 @@ rt	CREATE TABLE `rt` (
   PRIMARY KEY (`id`),
   KEY `k1` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `k2` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `k3` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`) COMMENT 'note'
+  KEY `k3` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`) COMMENT 'note'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 # Metadata as stored by the original CREATE TABLE
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
@@ -109,7 +109,7 @@ CREATE TABLE `rt` (
   PRIMARY KEY (`id`),
   KEY `k1` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `k2` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `k3` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`) COMMENT 'note'
+  KEY `k3` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`) COMMENT 'note'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 # Metadata as stored by the table recreated from that output.
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters

@@ -52,7 +52,7 @@ CREATE TABLE rt (
   c SVECTOR(4) NOT NULL,
   INDEX k1 (a) USING EXTENDED(hnsw),
   INDEX k2 (b hnsw_cosine) USING EXTENDED(hnsw) WITH (M = 8, ef_construction = 64),
-  INDEX k3 (c hnsw_inner_product) USING EXTENDED(vsql_vector.hnsw) COMMENT 'note'
+  INDEX k3 (c hnsw_inner_product DESC) USING EXTENDED(vsql_vector.hnsw) COMMENT 'note'
 ) ENGINE=InnoDB;
 SHOW CREATE TABLE rt;
 --echo # Metadata as stored by the original CREATE TABLE
