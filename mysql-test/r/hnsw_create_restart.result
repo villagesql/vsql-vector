@@ -13,7 +13,7 @@ d SVECTOR(4) NOT NULL,
 e SVECTOR(8) NOT NULL,
 INDEX idx_a (a) USING EXTENDED(hnsw),
 INDEX idx_b (b hnsw_cosine) USING EXTENDED(hnsw) WITH (M = 8, ef_construction = 64),
-INDEX idx_c (c vsql_vector.hnsw_inner_product) USING EXTENDED(vsql_vector.hnsw)
+INDEX idx_c (c vsql_vector.hnsw_inner_product DESC) USING EXTENDED(vsql_vector.hnsw)
 ) ENGINE=InnoDB;
 SHOW CREATE TABLE t1;
 Table	Create Table
@@ -27,7 +27,7 @@ t1	CREATE TABLE `t1` (
   PRIMARY KEY (`id`),
   KEY `idx_a` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_b` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`)
+  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
 test	t1	idx_a	vsql_vector	0.0.1	hnsw	{}
@@ -51,7 +51,7 @@ t1	CREATE TABLE `t1` (
   PRIMARY KEY (`id`),
   KEY `idx_a` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_b` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`),
+  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_d` (`d` `vsql_vector`.`hnsw_l1`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
@@ -78,7 +78,7 @@ t1	CREATE TABLE `t1` (
   PRIMARY KEY (`id`),
   KEY `idx_a` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_b` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`),
+  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_d` (`d` `vsql_vector`.`hnsw_l1`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_e` (`e` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 32, `m` = 4)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
@@ -108,7 +108,7 @@ t1	CREATE TABLE `t1` (
   PRIMARY KEY (`id`),
   KEY `idx_a` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_b` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`),
+  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_d` (`d` `vsql_vector`.`hnsw_l1`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_e` (`e` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 32, `m` = 4)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
@@ -138,7 +138,7 @@ t1	CREATE TABLE `t1` (
   PRIMARY KEY (`id`),
   KEY `idx_a` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_b` (`b` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 64, `m` = 8),
-  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`),
+  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_e` (`e` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 32, `m` = 4)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
@@ -164,7 +164,7 @@ t1	CREATE TABLE `t1` (
   `e` vsql_vector.SVECTOR(8) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_a` (`a` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
-  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`)
+  KEY `idx_c` (`c` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
 test	t1	idx_a	vsql_vector	0.0.1	hnsw	{}
@@ -214,7 +214,7 @@ table_name	index_name	key_position	column_name	extension_name	extension_version	
 t2	idx_x	0	x	vsql_vector	0.0.1	hnsw_l2
 t2	idx_y	0	y	vsql_vector	0.0.1	hnsw_cosine
 # --- ALTER TABLE ADD INDEX: HNSW index on a not-yet-indexed column ---
-ALTER TABLE t2 ADD INDEX idx_z (z hnsw_inner_product) USING EXTENDED(hnsw);
+ALTER TABLE t2 ADD INDEX idx_z (z hnsw_inner_product DESC) USING EXTENDED(hnsw);
 SHOW CREATE TABLE t2;
 Table	Create Table
 t2	CREATE TABLE `t2` (
@@ -225,7 +225,7 @@ t2	CREATE TABLE `t2` (
   PRIMARY KEY (`id`),
   KEY `idx_x` (`x` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`),
   KEY `idx_y` (`y` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 200, `m` = 16),
-  KEY `idx_z` (`z` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`)
+  KEY `idx_z` (`z` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
 test	t2	idx_x	vsql_vector	0.0.1	hnsw	{}
@@ -246,7 +246,7 @@ t2	CREATE TABLE `t2` (
   `z` vsql_vector.SVECTOR(4) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_y` (`y` `vsql_vector`.`hnsw_cosine`) USING EXTENDED(`vsql_vector`.`hnsw`) WITH (`ef_construction` = 200, `m` = 16),
-  KEY `idx_z` (`z` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`)
+  KEY `idx_z` (`z` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
 test	t2	idx_y	vsql_vector	0.0.1	hnsw	{"M": "16", "ef_construction": "200"}
@@ -263,7 +263,7 @@ t2	CREATE TABLE `t2` (
   `y` vsql_vector.SVECTOR(4) NOT NULL,
   `z` vsql_vector.SVECTOR(4) NOT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_z` (`z` `vsql_vector`.`hnsw_inner_product`) USING EXTENDED(`vsql_vector`.`hnsw`)
+  KEY `idx_z` (`z` `vsql_vector`.`hnsw_inner_product` DESC) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
 db_name	table_name	index_name	extension_name	extension_version	index_type_name	index_type_parameters
 test	t2	idx_z	vsql_vector	0.0.1	hnsw	{}
