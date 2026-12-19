@@ -415,10 +415,9 @@ struct PurgeFixture {
              Segment::TrxRef &delete_trx) {
     vsql::preview_storage::MtrCtx mtr_ctx;
     auto mtr = mtr_ctx.start();
-    Column::Data data{}, rowid_prefix{};
-    bool failed =
-        store().fetch(mtr, ref, /*for_update=*/false, data, rowid_prefix, trx,
-                      delete_trx, err, sizeof(err));
+    Column::Data data{};
+    bool failed = store().fetch(mtr, ref, /*for_update=*/false, data, trx,
+                                delete_trx, err, sizeof(err));
     mtr_ctx.commit();
     return !failed;
   }
