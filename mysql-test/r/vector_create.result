@@ -24,8 +24,8 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vector_test'
 ORDER BY ORDINAL_POSITION;
 TABLE_NAME	COLUMN_NAME	DATA_TYPE	IS_NULLABLE	COLUMN_TYPE
 vector_test	id	int	NO	int
-vector_test	embedding1	vsql_vector.SVECTOR	NO	vsql_vector.SVECTOR
-vector_test	embedding2	vsql_vector.SVECTOR	NO	vsql_vector.SVECTOR
+vector_test	embedding1	vsql_vector.SVECTOR	NO	vsql_vector.SVECTOR(6)
+vector_test	embedding2	vsql_vector.SVECTOR	NO	vsql_vector.SVECTOR(6)
 vector_test	name	varchar	YES	varchar(50)
 # Query table metadata from information_schema.TABLES
 SELECT TABLE_NAME, ENGINE, TABLE_ROWS, TABLE_TYPE
