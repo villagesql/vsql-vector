@@ -2,7 +2,7 @@
   "name": "vsql_vector",
   "label": "vsql_vector",
   "version": "0.0.1",
-  "description": "Vector type with columnar storage for VillageSQL",
+  "description": "Vector data type and similarity search for VillageSQL",
   "maturity": "dev",
   "license": "GPL-2.0",
   "author": "VillageSQL Community",
