@@ -5,9 +5,10 @@ INSTALL EXTENSION vsql_vector;
 #
 # Test binary ingest for SVECTOR.
 #
-# A value in the binary charset (a _binary literal, a binary parameter, a
-# VARBINARY column) is SVECTOR's binary form, encoded by svector_from_binary:
-# the little-endian float32 elements with no header.
+# SVECTOR's value is its binary form: the little-endian float32 elements with
+# no header. A value in the binary charset (a _binary literal, a binary
+# parameter, a VARBINARY column) is read by svector_from_binary; text goes in
+# only through SVECTOR::from_string().
 #
 #     [f0 (4B LE)][f1]...[f(dim-1)]
 #
