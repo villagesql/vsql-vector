@@ -1,5 +1,4 @@
 # Install vsql-svector extension
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 
 ########################################################################
@@ -20,8 +19,8 @@ CREATE TABLE t (
 
 INSERT INTO t VALUES (1, 0x0000803F000000400000404000008040);
 INSERT INTO t VALUES (2, X'0000003F000000BF000000000000C03F');
-INSERT INTO t VALUES (3, '[1,2,3,6]'), (4, '[9,9,9,9]'), (5, '[2,2,3,4]');
-SELECT id, v FROM t ORDER BY id;
+INSERT INTO t VALUES (3, SVECTOR::from_string('[1,2,3,6]')), (4, SVECTOR::from_string('[9,9,9,9]')), (5, SVECTOR::from_string('[2,2,3,4]'));
+SELECT id, SVECTOR::to_string(v) AS v FROM t ORDER BY id;
 
 # Three elements where the column has four.
 --error ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
@@ -46,5 +45,3 @@ DROP TABLE t;
 
 --echo # hex literal test completed
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;

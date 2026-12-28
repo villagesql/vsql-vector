@@ -43,6 +43,7 @@
 #include "native_vector.h"
 #include "storage/storage.h"
 
+using vsql::BinaryResult;
 using vsql::CustomArgWith;
 using vsql::CustomResult;
 using vsql::IntArg;
@@ -151,8 +152,7 @@ static void svector_from_binary(MaybeParams<SVectorParams> &p,
   // Re-store each float via float4store so the on-disk encoding is identical
   // to the decimal path and portable regardless of host byte order.
   for (size_t i = 0; i < count; ++i) {
-    float value;
-    std::memcpy(&value, from.data() + i * sizeof(float), sizeof(float));
+    const float value = native::float4get(from.data() + i * sizeof(float));
     native::float4store(dst + i * sizeof(float), value);
   }
   if (!p.is_known()) p.set(SVectorParams{static_cast<int64_t>(count)});
@@ -337,6 +337,23 @@ static void svector_to_string(CustomArgWith<SVectorParams> in,
                           std::numeric_limits<float>::max_digits10, buf,
                           &len)) {
     return; // wrapper default ERROR
+  }
+  out.set_length(len);
+}
+
+// The inverse of svector_from_binary: the little-endian float32 elements,
+// without the storage-ref header. A buffer too small for them makes the server
+// call again with one of the length set here.
+static void svector_to_binary(CustomArgWith<SVectorParams> in,
+                              BinaryResult out) {
+  const SVectorParams &p = in.params();
+  auto data = in.value();
+  if (p.dimension <= 0 || p.dimension > native::MAX_VECTOR_DIMENSION) return;
+  const size_t len = static_cast<size_t>(p.dimension) * sizeof(float);
+  if (data.size() < sizeof(vef_storage_ref_t) + len) return;
+  auto buf = out.buffer();
+  if (buf.size() >= len) {
+    std::memcpy(buf.data(), data.data() + sizeof(vef_storage_ref_t), len);
   }
   out.set_length(len);
 }
@@ -685,6 +702,8 @@ constexpr auto SVECTOR = vsql::make_type<kSVectorTypeName>()
                              .from_string<svector_from_string>()
                              .from_binary<&svector_from_binary>()
                              .to_string<svector_to_string>()
+                             .to_binary<&svector_to_binary>()
+                             .binary_primary()
                              .compare<svector_compare>()
                              .int_to_params<svector_get_params>()
                              .resolve_params<svector_resolve_params>()
