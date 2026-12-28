@@ -23,10 +23,10 @@ CREATE TABLE func_single (
 ) ENGINE=InnoDB;
 
 INSERT INTO func_single VALUES
-  (1, '[3.0, 4.0, 0.0, 0.0]'),
-  (2, '[5.0, 12.0, 0.0, 0.0]'),
-  (3, '[0.0, 0.0, 0.0, 0.0]'),
-  (4, '[1.0, 0.0, 0.0, 0.0]');
+  (1, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]')),
+  (2, SVECTOR::from_string('[5.0, 12.0, 0.0, 0.0]')),
+  (3, SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+  (4, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'));
 
 CREATE TABLE func_pairs (
   id INT PRIMARY KEY,
@@ -42,12 +42,12 @@ CREATE TABLE func_pairs (
 #   id=5: anti-parallel unit (L1=2, L2=2, cos=2, ip=-1)
 #   id=6: parallel, diff mag (L1=1, L2=1, cos=0, ip=2)
 INSERT INTO func_pairs VALUES
-  (1, '[3.0, 4.0, 0.0, 0.0]', '[0.0, 0.0, 0.0, 0.0]'),
-  (2, '[3.0, 4.0, 0.0, 0.0]', '[3.0, 4.0, 0.0, 0.0]'),
-  (3, '[3.0, 4.0, 0.0, 0.0]', '[-3.0, -4.0, 0.0, 0.0]'),
-  (4, '[3.0, 4.0, 0.0, 0.0]', '[0.0, 0.0, 3.0, 4.0]'),
-  (5, '[1.0, 0.0, 0.0, 0.0]', '[-1.0, 0.0, 0.0, 0.0]'),
-  (6, '[1.0, 0.0, 0.0, 0.0]', '[2.0, 0.0, 0.0, 0.0]');
+  (1, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+  (2, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]')),
+  (3, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[-3.0, -4.0, 0.0, 0.0]')),
+  (4, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 0.0, 3.0, 4.0]')),
+  (5, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'), SVECTOR::from_string('[-1.0, 0.0, 0.0, 0.0]')),
+  (6, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'), SVECTOR::from_string('[2.0, 0.0, 0.0, 0.0]'));
 
 CREATE TABLE func_nullable (
   id INT PRIMARY KEY,
@@ -56,9 +56,9 @@ CREATE TABLE func_nullable (
 ) ENGINE=InnoDB;
 
 INSERT INTO func_nullable VALUES
-  (1, '[3.0, 4.0, 0.0, 0.0]', '[0.0, 0.0, 0.0, 0.0]'),
-  (2, NULL, '[0.0, 0.0, 0.0, 0.0]'),
-  (3, '[3.0, 4.0, 0.0, 0.0]', NULL),
+  (1, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+  (2, NULL, SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+  (3, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), NULL),
   (4, NULL, NULL);
 
 --echo # Test 1: VECTOR_MAX_DIMENSION - global constant, no arguments

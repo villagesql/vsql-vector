@@ -44,9 +44,11 @@ CREATE TABLE vector_nullable_test (
 SHOW CREATE TABLE vector_nullable_test;
 
 --echo # Test creating table with default values
+# A DEFAULT is a literal, so it is the binary form: [1, 2, 3, 4, 5, 6] as
+# little-endian float32.
 CREATE TABLE vector_default_test (
   id INT PRIMARY KEY,
-  embedding SVECTOR(6) DEFAULT '[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]'
+  embedding SVECTOR(6) DEFAULT X'0000803F0000004000004040000080400000A0400000C040'
 ) ENGINE=InnoDB;
 
 SHOW CREATE TABLE vector_default_test;

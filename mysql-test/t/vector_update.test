@@ -25,17 +25,17 @@ CREATE TABLE vector_test (
 
 --echo # Insert initial records
 INSERT INTO vector_test VALUES
-  (1, '[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]', '[0.1, 0.2, 0.3, 0.4, 0.5, 0.6]', 'row1', 10),
-  (2, '[1.1, 2.1, 3.1, 4.1, 5.1, 6.1]', '[0.11, 0.21, 0.31, 0.41, 0.51, 0.61]', 'row2', 20),
-  (3, '[1.2, 2.2, 3.2, 4.2, 5.2, 6.2]', '[0.12, 0.22, 0.32, 0.42, 0.52, 0.62]', 'row3', 30),
-  (4, '[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0]', '[-0.1, -0.2, -0.3, -0.4, -0.5, -0.6]', 'row4', 40),
-  (5, '[0, 0, 0, 0, 0, 0]', '[1, 1, 1, 1, 1, 1]', 'row5', 50),
-  (6, '[100.5, 200.5, 300.5, 400.5, 500.5, 600.5]', '[10.05, 20.05, 30.05, 40.05, 50.05, 60.05]', 'row6', 60),
-  (7, '[1e-5, 2e-5, 3e-5, 4e-5, 5e-5, 6e-5]', '[1e5, 2e5, 3e5, 4e5, 5e5, 6e5]', 'row7', 70);
+  (1, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]'), SVECTOR::from_string('[0.1, 0.2, 0.3, 0.4, 0.5, 0.6]'), 'row1', 10),
+  (2, SVECTOR::from_string('[1.1, 2.1, 3.1, 4.1, 5.1, 6.1]'), SVECTOR::from_string('[0.11, 0.21, 0.31, 0.41, 0.51, 0.61]'), 'row2', 20),
+  (3, SVECTOR::from_string('[1.2, 2.2, 3.2, 4.2, 5.2, 6.2]'), SVECTOR::from_string('[0.12, 0.22, 0.32, 0.42, 0.52, 0.62]'), 'row3', 30),
+  (4, SVECTOR::from_string('[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0]'), SVECTOR::from_string('[-0.1, -0.2, -0.3, -0.4, -0.5, -0.6]'), 'row4', 40),
+  (5, SVECTOR::from_string('[0, 0, 0, 0, 0, 0]'), SVECTOR::from_string('[1, 1, 1, 1, 1, 1]'), 'row5', 50),
+  (6, SVECTOR::from_string('[100.5, 200.5, 300.5, 400.5, 500.5, 600.5]'), SVECTOR::from_string('[10.05, 20.05, 30.05, 40.05, 50.05, 60.05]'), 'row6', 60),
+  (7, SVECTOR::from_string('[1e-5, 2e-5, 3e-5, 4e-5, 5e-5, 6e-5]'), SVECTOR::from_string('[1e5, 2e5, 3e5, 4e5, 5e5, 6e5]'), 'row7', 70);
 
 --echo # Test 1: Update only SVECTOR column (embedding1)
 UPDATE vector_test
-SET embedding1 = '[10.0, 20.0, 30.0, 40.0, 50.0, 60.0]'
+SET embedding1 = SVECTOR::from_string('[10.0, 20.0, 30.0, 40.0, 50.0, 60.0]')
 WHERE id = 1;
 
 SELECT id, SVECTOR::TO_STRING(embedding1) AS embedding1_str, SVECTOR::TO_STRING(embedding2) AS embedding2_str, name, category
@@ -63,7 +63,7 @@ FROM vector_test WHERE id = 2;
 --echo # Test 4: Update Primary Key and SVECTOR together
 UPDATE vector_test
 SET id = 102,
-    embedding1 = '[100.0, 200.0, 300.0, 400.0, 500.0, 600.0]'
+    embedding1 = SVECTOR::from_string('[100.0, 200.0, 300.0, 400.0, 500.0, 600.0]')
 WHERE id = 2;
 
 SELECT id, SVECTOR::TO_STRING(embedding1) AS embedding1_str, name, category
@@ -80,7 +80,7 @@ FROM vector_test WHERE id = 3;
 --echo # Test 6: Update secondary key and SVECTOR
 UPDATE vector_test
 SET category = 45,
-    embedding2 = '[4.1, 4.2, 4.3, 4.4, 4.5, 4.6]'
+    embedding2 = SVECTOR::from_string('[4.1, 4.2, 4.3, 4.4, 4.5, 4.6]')
 WHERE id = 4;
 
 SELECT id, SVECTOR::TO_STRING(embedding1) AS embedding1_str, SVECTOR::TO_STRING(embedding2) AS embedding2_str, name, category
@@ -89,8 +89,8 @@ FROM vector_test WHERE id = 4;
 --echo # Test 7: Update all columns
 UPDATE vector_test
 SET id = 105,
-    embedding1 = '[50.0, 51.0, 52.0, 53.0, 54.0, 55.0]',
-    embedding2 = '[5.1, 5.2, 5.3, 5.4, 5.5, 5.6]',
+    embedding1 = SVECTOR::from_string('[50.0, 51.0, 52.0, 53.0, 54.0, 55.0]'),
+    embedding2 = SVECTOR::from_string('[5.1, 5.2, 5.3, 5.4, 5.5, 5.6]'),
     name = 'fully_updated_row5',
     category = 555
 WHERE id = 5;
@@ -100,8 +100,8 @@ FROM vector_test WHERE id = 105;
 
 --echo # Test 8: Update multiple SVECTOR columns at once
 UPDATE vector_test
-SET embedding1 = '[6.0, 6.1, 6.2, 6.3, 6.4, 6.5]',
-    embedding2 = '[0.6, 0.61, 0.62, 0.63, 0.64, 0.65]'
+SET embedding1 = SVECTOR::from_string('[6.0, 6.1, 6.2, 6.3, 6.4, 6.5]'),
+    embedding2 = SVECTOR::from_string('[0.6, 0.61, 0.62, 0.63, 0.64, 0.65]')
 WHERE id = 6;
 
 SELECT id, SVECTOR::TO_STRING(embedding1) AS embedding1_str, SVECTOR::TO_STRING(embedding2) AS embedding2_str, name, category
@@ -113,7 +113,7 @@ SET embedding1 = SVECTOR::FROM_STRING('[7.5, 8.5, 9.5, 10.5, 11.5, 12.5]')
 WHERE id = 7;
 
 UPDATE vector_test
-SET embedding1 = '[7.5, 8.5, 9.5, 10.5, 11.5, 12.5]'
+SET embedding1 = SVECTOR::from_string('[7.5, 8.5, 9.5, 10.5, 11.5, 12.5]')
 WHERE id = 7;
 
 SELECT id, SVECTOR::TO_STRING(embedding1) AS embedding1_str, name
@@ -141,11 +141,11 @@ CREATE TABLE vector_nullable_test (
 ) ENGINE=InnoDB;
 
 INSERT INTO vector_nullable_test VALUES
-  (1, '[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]', 'has_vector'),
+  (1, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]'), 'has_vector'),
   (2, NULL, 'null_vector');
 
 UPDATE vector_nullable_test SET embedding = NULL WHERE id = 1;
-UPDATE vector_nullable_test SET embedding = '[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]' WHERE id = 2;
+UPDATE vector_nullable_test SET embedding = SVECTOR::from_string('[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]') WHERE id = 2;
 
 SELECT id, embedding IS NULL AS is_null, SVECTOR::TO_STRING(embedding) AS embedding_str, name
 FROM vector_nullable_test ORDER BY id;

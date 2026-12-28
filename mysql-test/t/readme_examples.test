@@ -25,11 +25,11 @@ CREATE TABLE embeddings (
 ALTER TABLE embeddings ADD COLUMN vec2 SVECTOR(4) NULL;
 
 --echo # Insert vectors (number of elements must match the declared dimension)
-INSERT INTO embeddings VALUES (1, '[1.0, 2.0, 3.0, 4.0]', NULL);
-INSERT INTO embeddings VALUES (2, '[1.0, 2.0, 3.0, 5.0]', NULL);
-INSERT INTO embeddings VALUES (3, '[1.0, 2.0, 5.0, 4.0]', NULL);
-INSERT INTO embeddings VALUES (4, '[2.0, 4.0, 6.0, 8.0]', NULL);
-INSERT INTO embeddings VALUES (5, '[9.0, 8.0, 7.0, 6.0]', NULL);
+INSERT INTO embeddings VALUES (1, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]'), NULL);
+INSERT INTO embeddings VALUES (2, SVECTOR::from_string('[1.0, 2.0, 3.0, 5.0]'), NULL);
+INSERT INTO embeddings VALUES (3, SVECTOR::from_string('[1.0, 2.0, 5.0, 4.0]'), NULL);
+INSERT INTO embeddings VALUES (4, SVECTOR::from_string('[2.0, 4.0, 6.0, 8.0]'), NULL);
+INSERT INTO embeddings VALUES (5, SVECTOR::from_string('[9.0, 8.0, 7.0, 6.0]'), NULL);
 
 --echo # ---- README: Scalar / utility functions ----
 
@@ -50,8 +50,8 @@ CREATE TABLE func_exact (
 ) ENGINE=InnoDB;
 
 INSERT INTO func_exact VALUES
-  (1, '[1.0, 0.0, 0.0, 0.0]', '[1.0, 0.0, 0.0, 0.0]'),
-  (2, '[1.0, 0.0, 0.0, 0.0]', '[0.0, 1.0, 0.0, 0.0]');
+  (1, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'), SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]')),
+  (2, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 1.0, 0.0, 0.0]'));
 
 --echo # L1_DISTANCE
 SELECT id, L1_DISTANCE(v1, v2) AS l1 FROM func_exact ORDER BY id;
@@ -93,7 +93,7 @@ ORDER BY dist ASC
 LIMIT 2;
 
 --echo # Update a vector value
-UPDATE embeddings SET vec = '[0.5, 0.5, 0.5, 0.5]' WHERE id = 1;
+UPDATE embeddings SET vec = SVECTOR::from_string('[0.5, 0.5, 0.5, 0.5]') WHERE id = 1;
 
 --echo # Delete a row containing a vector
 DELETE FROM embeddings WHERE id = 2;

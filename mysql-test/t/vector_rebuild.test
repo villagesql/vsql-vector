@@ -22,9 +22,9 @@ CREATE TABLE t_rebuild_simple (
 ) ENGINE=InnoDB;
 
 INSERT INTO t_rebuild_simple VALUES
-  (1, '[1.0, 2.0, 3.0, 4.0]',   '[0.5, 0.25, 0.125, 0.0625]', 'first'),
-  (2, '[-1.0, -2.0, -3.0, -4.0]', '[1.0, 1.0, 1.0, 1.0]',     'second'),
-  (3, '[0.0, 0.0, 0.0, 0.0]',   '[2.0, 4.0, 8.0, 16.0]',      'third');
+  (1, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]'),   SVECTOR::from_string('[0.5, 0.25, 0.125, 0.0625]'), 'first'),
+  (2, SVECTOR::from_string('[-1.0, -2.0, -3.0, -4.0]'), SVECTOR::from_string('[1.0, 1.0, 1.0, 1.0]'),     'second'),
+  (3, SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]'),   SVECTOR::from_string('[2.0, 4.0, 8.0, 16.0]'),      'third');
 
 --echo # Verify data before rebuild
 SELECT id, VECTOR_FORMAT(v1, 4) AS v1, VECTOR_FORMAT(v2, 4) AS v2, label
@@ -48,9 +48,9 @@ CREATE TABLE t_rebuild_altered (
 ) ENGINE=InnoDB;
 
 INSERT INTO t_rebuild_altered VALUES
-  (1, '[1.0, 2.0, 3.0, 4.0]',     'alpha'),
-  (2, '[-1.0, -2.0, -3.0, -4.0]', 'beta'),
-  (3, '[0.5, 0.25, 0.125, 0.0625]', 'gamma');
+  (1, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]'),     'alpha'),
+  (2, SVECTOR::from_string('[-1.0, -2.0, -3.0, -4.0]'), 'beta'),
+  (3, SVECTOR::from_string('[0.5, 0.25, 0.125, 0.0625]'), 'gamma');
 
 --echo # Add a column before vec and a column after vec
 ALTER TABLE t_rebuild_altered ADD COLUMN pre_col VARCHAR(10) DEFAULT 'pre' AFTER id;
