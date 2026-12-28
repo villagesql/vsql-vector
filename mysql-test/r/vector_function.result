@@ -5,31 +5,31 @@ id INT PRIMARY KEY,
 v SVECTOR(4) NOT NULL
 ) ENGINE=InnoDB;
 INSERT INTO func_single VALUES
-(1, '[3.0, 4.0, 0.0, 0.0]'),
-(2, '[5.0, 12.0, 0.0, 0.0]'),
-(3, '[0.0, 0.0, 0.0, 0.0]'),
-(4, '[1.0, 0.0, 0.0, 0.0]');
+(1, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]')),
+(2, SVECTOR::from_string('[5.0, 12.0, 0.0, 0.0]')),
+(3, SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+(4, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'));
 CREATE TABLE func_pairs (
 id INT PRIMARY KEY,
 v1 SVECTOR(4) NOT NULL,
 v2 SVECTOR(4) NOT NULL
 ) ENGINE=InnoDB;
 INSERT INTO func_pairs VALUES
-(1, '[3.0, 4.0, 0.0, 0.0]', '[0.0, 0.0, 0.0, 0.0]'),
-(2, '[3.0, 4.0, 0.0, 0.0]', '[3.0, 4.0, 0.0, 0.0]'),
-(3, '[3.0, 4.0, 0.0, 0.0]', '[-3.0, -4.0, 0.0, 0.0]'),
-(4, '[3.0, 4.0, 0.0, 0.0]', '[0.0, 0.0, 3.0, 4.0]'),
-(5, '[1.0, 0.0, 0.0, 0.0]', '[-1.0, 0.0, 0.0, 0.0]'),
-(6, '[1.0, 0.0, 0.0, 0.0]', '[2.0, 0.0, 0.0, 0.0]');
+(1, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+(2, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]')),
+(3, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[-3.0, -4.0, 0.0, 0.0]')),
+(4, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 0.0, 3.0, 4.0]')),
+(5, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'), SVECTOR::from_string('[-1.0, 0.0, 0.0, 0.0]')),
+(6, SVECTOR::from_string('[1.0, 0.0, 0.0, 0.0]'), SVECTOR::from_string('[2.0, 0.0, 0.0, 0.0]'));
 CREATE TABLE func_nullable (
 id INT PRIMARY KEY,
 v1 SVECTOR(4) NULL,
 v2 SVECTOR(4) NULL
 ) ENGINE=InnoDB;
 INSERT INTO func_nullable VALUES
-(1, '[3.0, 4.0, 0.0, 0.0]', '[0.0, 0.0, 0.0, 0.0]'),
-(2, NULL, '[0.0, 0.0, 0.0, 0.0]'),
-(3, '[3.0, 4.0, 0.0, 0.0]', NULL),
+(1, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+(2, NULL, SVECTOR::from_string('[0.0, 0.0, 0.0, 0.0]')),
+(3, SVECTOR::from_string('[3.0, 4.0, 0.0, 0.0]'), NULL),
 (4, NULL, NULL);
 # Test 1: VECTOR_MAX_DIMENSION - global constant, no arguments
 SELECT VECTOR_MAX_DIMENSION() AS max_dim;
