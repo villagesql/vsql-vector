@@ -85,6 +85,18 @@ INSERT INTO t VALUES (22, _binary X'0000803F00');
 --error ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
 INSERT INTO t VALUES (23, _binary X'');
 
+# NaN, +Inf and -Inf elements.
+--error ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
+INSERT INTO t VALUES (25, _binary X'0000803F0000C07F0000404000008040');
+--error ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
+INSERT INTO t VALUES (25, _binary X'0000803F0000807F0000404000008040');
+--error ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
+INSERT INTO t VALUES (25, _binary X'0000803F000080FF0000404000008040');
+
+# The smallest subnormal, -0, +0 and 1 are kept bit for bit.
+INSERT INTO t VALUES (26, _binary X'0100000000000080000000000000803F');
+SELECT HEX(SVECTOR::to_binary(v)) AS bytes, SVECTOR::to_string(v) AS v FROM t WHERE id = 26;
+
 # Text is not the binary form: it goes in only through SVECTOR::from_string().
 --error 3219
 INSERT INTO t VALUES (24, '[1.0, 2.0, 3.0, 4.0]');

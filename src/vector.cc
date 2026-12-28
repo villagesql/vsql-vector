@@ -35,6 +35,7 @@
 #include <cctype>
 #include <cerrno>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -153,6 +154,10 @@ static void svector_from_binary(MaybeParams<SVectorParams> &p,
   // to the decimal path and portable regardless of host byte order.
   for (size_t i = 0; i < count; ++i) {
     const float value = native::float4get(from.data() + i * sizeof(float));
+    if (!std::isfinite(value)) {
+      out.warning("svector_from_binary: element is NaN or infinite");
+      return;
+    }
     native::float4store(dst + i * sizeof(float), value);
   }
   if (!p.is_known()) p.set(SVectorParams{static_cast<int64_t>(count)});
