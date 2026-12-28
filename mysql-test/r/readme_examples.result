@@ -85,6 +85,19 @@ id	l1	l2	cos_dist	ip
 4	NULL	NULL	NULL	NULL
 5	NULL	NULL	NULL	NULL
 DROP TABLE func_exact;
+# A query vector in binary form, and the same vector as text
+SELECT id, L2_DISTANCE(vec, _binary X'0000803F000000400000404000008040') AS dist
+FROM embeddings
+ORDER BY dist
+LIMIT 1;
+id	dist
+1	0
+SELECT id, L2_DISTANCE(vec, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]')) AS dist
+FROM embeddings
+ORDER BY dist
+LIMIT 1;
+id	dist
+1	0
 # ---- README: Example Queries ----
 # Norm of a stored vector
 SELECT id, VECTOR_NORM(vec) AS norm FROM embeddings ORDER BY id;
@@ -101,14 +114,17 @@ WHERE a.id = 1 AND b.id = 2;
 dist
 1
 # Nearest-neighbour search by L1 distance (full table scan)
-SELECT id, L1_DISTANCE(vec, query.ref_vec) AS dist
-FROM embeddings,
-(SELECT vec AS ref_vec FROM embeddings WHERE id = 1) AS query
+SELECT id, L1_DISTANCE(vec, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]')) AS dist
+FROM embeddings
 ORDER BY dist ASC
 LIMIT 2;
 id	dist
 1	0
 2	1
+# Read a vector back as text
+SELECT id, SVECTOR::to_string(vec) AS vec FROM embeddings WHERE id = 1;
+id	vec
+1	[1,2,3,4]
 # Update a vector value
 UPDATE embeddings SET vec = SVECTOR::from_string('[0.5, 0.5, 0.5, 0.5]') WHERE id = 1;
 # Delete a row containing a vector
