@@ -509,12 +509,15 @@ void svector_format(CustomArgWith<SVectorParams> vec, IntArg precision,
   out.set_length(out_len);
 }
 
-// Common implementation for vector distance SQL functions
-static void svector_distance_impl(CustomArgWith<SVectorParams> vec1,
-                                  CustomArgWith<SVectorParams> vec2,
-                                  RealResult out,
-                                  double (*dist_func)(const native::Data *,
-                                                      const native::Data *)) {
+// Common implementation for vector distance SQL functions. raw_func, when
+// given, is dist_func's form over host-order float bytes, used when the
+// encoded floats can be read in place.
+static void svector_distance_impl(
+    CustomArgWith<SVectorParams> vec1, CustomArgWith<SVectorParams> vec2,
+    RealResult out,
+    double (*dist_func)(const native::Data *, const native::Data *),
+    double (*raw_func)(const unsigned char *, const unsigned char *,
+                       uint32_t) = nullptr) {
   if (vec1.is_null() || vec2.is_null()) {
     out.set_null();
     return;
@@ -539,6 +542,19 @@ static void svector_distance_impl(CustomArgWith<SVectorParams> vec1,
 
   const unsigned char *floats1 = data1.data() + sizeof(vef_storage_ref_t);
   const unsigned char *floats2 = data2.data() + sizeof(vef_storage_ref_t);
+
+  // Read the floats in place when the encoding allows it; otherwise decode
+  // them into aligned buffers below.
+  if (raw_func != nullptr) {
+    const unsigned char *in_place1 =
+        native::encoded_floats(floats1, floats_len);
+    const unsigned char *in_place2 =
+        native::encoded_floats(floats2, floats_len);
+    if (in_place1 != nullptr && in_place2 != nullptr) {
+      out.set(raw_func(in_place1, in_place2, static_cast<uint32_t>(count1)));
+      return;
+    }
+  }
 
   native::Length native_len = native::length(count1);
 
@@ -579,14 +595,15 @@ void svector_distance_l1(CustomArgWith<SVectorParams> vec1,
 // Calculate L2 distance between two vectors
 void svector_distance_l2(CustomArgWith<SVectorParams> vec1,
                          CustomArgWith<SVectorParams> vec2, RealResult out) {
-  svector_distance_impl(vec1, vec2, out, native::dist_l2);
+  svector_distance_impl(vec1, vec2, out, native::dist_l2, native::dist_l2);
 }
 
 // Squared L2 distance (skips sqrt; cheaper for comparisons inside HNSW)
 void svector_distance_l2_squared(CustomArgWith<SVectorParams> vec1,
                                  CustomArgWith<SVectorParams> vec2,
                                  RealResult out) {
-  svector_distance_impl(vec1, vec2, out, native::dist_squared_l2);
+  svector_distance_impl(vec1, vec2, out, native::dist_squared_l2,
+                        native::dist_squared_l2);
 }
 
 // Calculate cosine distance between two vectors
