@@ -24,6 +24,7 @@
 #ifndef VILLAGESQL_EXAMPLES_VSQL_SVECTOR_SRC_NATIVE_VECTOR_H
 #define VILLAGESQL_EXAMPLES_VSQL_SVECTOR_SRC_NATIVE_VECTOR_H
 
+#include <bit>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
@@ -197,6 +198,22 @@ Length length(uint32_t dimension);
 bool from_encoded(const unsigned char *encoded_data, size_t encoded_len,
                   void *native_buffer, size_t native_buf_len);
 
+// The encoded floats as host-order floats that can be read in place, without
+// from_encoded: encoded_data when the host byte order matches the encoding
+// (little-endian), else nullptr. Also nullptr for an encoding from_encoded
+// would reject.
+static V_FUNC_ALWAYS_INLINE const unsigned char *
+encoded_floats(const unsigned char *encoded_data, size_t encoded_len) {
+  if constexpr (std::endian::native != std::endian::little)
+    return nullptr;
+  if (encoded_data == nullptr || encoded_len % sizeof(float) != 0)
+    return nullptr;
+  const size_t dim = encoded_len / sizeof(float);
+  if (dim == 0 || dim > MAX_VECTOR_DIMENSION)
+    return nullptr;
+  return encoded_data;
+}
+
 // Convert native representation to encoded representation.
 // Returns true on error.
 bool to_encoded(const void *native_data, unsigned char *encoded_buffer,
@@ -211,12 +228,19 @@ static V_FUNC_ALWAYS_INLINE double dist_l1(const Data *v1, const Data *v2) {
   return result;
 }
 
-// Squared L2 distance between two vectors (without sqrt for efficiency)
-static V_FUNC_ALWAYS_INLINE double dist_squared_l2(const Data *v1,
-                                                   const Data *v2) {
-  const float *a = v1->data;
-  const float *b = v2->data;
-  const float *end = a + v1->dim;
+// Reads a float in host byte order from p, which need not be aligned.
+static V_FUNC_ALWAYS_INLINE float load_float(const unsigned char *p) {
+  float value;
+  memcpy(&value, p, sizeof value);
+  return value;
+}
+
+// Squared L2 distance between two vectors (without sqrt for efficiency), over
+// dim floats in host byte order at a and b, which need not be aligned. They
+// can point straight into stored bytes on a little-endian host.
+static V_FUNC_ALWAYS_INLINE double
+dist_squared_l2(const unsigned char *a, const unsigned char *b, uint32_t dim) {
+  const unsigned char *end = a + size_t{dim} * sizeof(float);
 
   // Accumulate in float, the stored element type, so the sum vectorizes at
   // the full float lane width. An overflow gives +inf, which still orders as
@@ -224,14 +248,26 @@ static V_FUNC_ALWAYS_INLINE double dist_squared_l2(const Data *v1,
   //
   // Use pointer iteration (helps vectorization)
   float result = 0.0f;
-  for (; a != end; ++a, ++b) {
-    float diff = *a - *b;
+  for (; a != end; a += sizeof(float), b += sizeof(float)) {
+    float diff = load_float(a) - load_float(b);
     result += diff * diff;
   }
   return result;
 }
 
+static V_FUNC_ALWAYS_INLINE double dist_squared_l2(const Data *v1,
+                                                   const Data *v2) {
+  return dist_squared_l2(reinterpret_cast<const unsigned char *>(v1->data),
+                         reinterpret_cast<const unsigned char *>(v2->data),
+                         v1->dim);
+}
+
 // L2 distance (Euclidean distance) between two vectors
+static V_FUNC_ALWAYS_INLINE double
+dist_l2(const unsigned char *a, const unsigned char *b, uint32_t dim) {
+  return std::sqrt(dist_squared_l2(a, b, dim));
+}
+
 static V_FUNC_ALWAYS_INLINE double dist_l2(const Data *v1, const Data *v2) {
   return std::sqrt(dist_squared_l2(v1, v2));
 }
