@@ -66,6 +66,20 @@ target_include_directories(svector PRIVATE
 
 target_compile_options(svector PRIVATE -fPIC)
 
+# Distance-kernel codegen (native_vector.h). The reassociation subset lets the
+# compiler split each kernel's sum across SIMD accumulators and fuse
+# multiply-adds, so the kernels vectorize (AVX-512/AVX2/NEON per -march); -O3
+# turns on the vectorizer where -O2 does not (GCC 11). The set leaves out
+# -ffinite-math-only, so an overflow still gives +inf. -march is left to the
+# builder (pass -DCMAKE_CXX_FLAGS=-march=native); cmake ignores env CXXFLAGS.
+# Debug builds keep their -O0.
+target_compile_options(svector PRIVATE
+    $<$<NOT:$<CONFIG:Debug>>:-O3>
+    -fassociative-math
+    -fno-signed-zeros
+    -fno-trapping-math
+    -ffp-contract=fast)
+
 # On macOS the linker requires all symbols to be resolved at link time by default,
 # but vef_storage_* symbols are provided by the server at dlopen time.
 if(APPLE)
