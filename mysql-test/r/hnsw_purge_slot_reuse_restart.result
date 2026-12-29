@@ -1,4 +1,3 @@
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 SET GLOBAL innodb_monitor_enable = 'purge_del_mark_records';
 CREATE TABLE t (id INT PRIMARY KEY, grp INT, pay VARCHAR(10), v SVECTOR(4), KEY k_grp (grp));
@@ -62,5 +61,3 @@ Warning	1230	Default value is not defined for this set option. Please specify co
 SET GLOBAL innodb_monitor_reset = default;
 Warnings:
 Warning	1230	Default value is not defined for this set option. Please specify correct counter or module name.
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;

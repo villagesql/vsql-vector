@@ -7,8 +7,6 @@
 # and stops before it frees that row's values, so the purge view includes the
 # second delete, which purge has not processed yet.
 
-SET PERSIST vsql_allow_preview_extensions = ON;
-
 --source include/have_debug.inc
 --source include/have_debug_sync.inc
 
@@ -51,5 +49,3 @@ SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
 DROP TABLE t;
 UNINSTALL EXTENSION vsql_vector;
 SET DEBUG_SYNC = 'RESET';
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;

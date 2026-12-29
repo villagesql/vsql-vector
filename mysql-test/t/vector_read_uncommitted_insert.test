@@ -8,7 +8,6 @@
 # skips the row. The fetch of the column store value must do the same, and not
 # read an unset reference.
 #
-SET PERSIST vsql_allow_preview_extensions = ON;
 
 --source include/have_debug.inc
 --source include/have_debug_sync.inc
@@ -43,5 +42,3 @@ SET DEBUG_SYNC = 'RESET';
 SELECT id FROM t WHERE vsql_vector.l2_distance(v, '[0,0,0,0]') > 0 ORDER BY id;
 DROP TABLE t;
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;

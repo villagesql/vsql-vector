@@ -9,8 +9,6 @@
 # 11 once each. Concurrent transactions also delete and update rows in
 # neighbouring gaps. They must not wait, and the index must hold no lock.
 
-SET PERSIST vsql_allow_preview_extensions = ON;
-
 INSTALL EXTENSION vsql_vector;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
@@ -58,5 +56,3 @@ SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
 
 DROP TABLE t;
 UNINSTALL EXTENSION vsql_vector;
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;

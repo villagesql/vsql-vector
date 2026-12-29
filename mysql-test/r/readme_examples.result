@@ -1,4 +1,3 @@
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 # ---- README: SVECTOR Type ----
 # Create a table with a vector column
@@ -123,4 +122,3 @@ id	vec
 # Clean up
 DROP TABLE embeddings;
 UNINSTALL EXTENSION vsql_vector;
-RESET PERSIST vsql_allow_preview_extensions;

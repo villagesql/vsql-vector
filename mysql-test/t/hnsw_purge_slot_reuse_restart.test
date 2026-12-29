@@ -6,8 +6,6 @@
 # The new row has either a different primary key than the deleted row (9), or
 # the same one (4).
 
-SET PERSIST vsql_allow_preview_extensions = ON;
-
 --source include/have_debug.inc
 
 INSTALL EXTENSION vsql_vector;
@@ -43,5 +41,3 @@ SET GLOBAL innodb_monitor_reset = 'purge_del_mark_records';
 SET GLOBAL innodb_monitor_enable = default;
 SET GLOBAL innodb_monitor_disable = default;
 SET GLOBAL innodb_monitor_reset = default;
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;

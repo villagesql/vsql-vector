@@ -1,4 +1,3 @@
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 # === Part 1: Multi-page inserts with SVECTOR(1024) (3 records per page) ===
 # Inserting 10 rows fills 4 data pages (3+3+3+1).
@@ -107,4 +106,3 @@ ERROR 42000: VECTOR: Dimension 3073 exceeds maximum allowed (3072) near 'SVECTOR
 ) ENGINE=InnoDB' at line 3
 # Boundary test completed
 UNINSTALL EXTENSION vsql_vector;
-RESET PERSIST vsql_allow_preview_extensions;

@@ -1,4 +1,3 @@
-SET PERSIST vsql_allow_preview_extensions = ON;
 SET DEBUG_SYNC = 'RESET';
 INSTALL EXTENSION vsql_vector;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
@@ -35,5 +34,3 @@ id
 DROP TABLE t;
 UNINSTALL EXTENSION vsql_vector;
 SET DEBUG_SYNC = 'RESET';
-SET PERSIST vsql_allow_preview_extensions = OFF;
-RESET PERSIST vsql_allow_preview_extensions;
