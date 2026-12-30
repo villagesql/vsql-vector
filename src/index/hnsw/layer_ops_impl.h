@@ -332,7 +332,7 @@ bool LayerOperations<Graph, Policy>::extend_with_neighbours() {
       return true;
     }
     for (const Node &neighbour : m_neighbour_buf) {
-      if (m_visited.insert(neighbour.key()).second) {
+      if (m_visited.insert(neighbour.key())) {
         m_expand_buf.emplace_back(neighbour);
       }
     }
@@ -415,7 +415,7 @@ bool LayerOperations<Graph, Policy>::seed_impl(
 
   // Algorithm 2, lines 1-3: v = C = W = ep.
   for (const Node &node : entry_points) {
-    if (m_visited.insert(node.key()).second) {
+    if (m_visited.insert(node.key())) {
       m_expand_buf.emplace_back(node);
     }
   }
@@ -452,7 +452,7 @@ bool LayerOperations<Graph, Policy>::expand(const Node &node, uint32_t ef) {
   // Algorithm 2, lines 10-11: v = v U e, for each unvisited neighbour.
   m_expand_buf.clear();
   for (const Node &neighbour : m_neighbour_buf) {
-    if (m_visited.insert(neighbour.key()).second) {
+    if (m_visited.insert(neighbour.key())) {
       m_expand_buf.emplace_back(neighbour);
     }
   }
