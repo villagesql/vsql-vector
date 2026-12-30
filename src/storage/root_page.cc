@@ -39,13 +39,23 @@ thread_local RootPage::LastSlotInfo RootPage::s_last_slot_info;
 
 void RootPage::init(Space::Ref space_ref, uint16_t col_len,
                     uint8_t num_segments, uint8_t num_root_pages,
-                    uint8_t storage_metadata_len) {
+                    uint8_t storage_metadata_len, Page::Offset base_off) {
   // Store N, K, and metadata length first — offset functions depend on them.
   m_num_segments = num_segments;
   assert(num_root_pages > 0);
   m_num_other_root_pages = num_root_pages > 0 ? (num_root_pages - 1) : 0;
   m_storage_metadata_len = storage_metadata_len;
   m_column_size = col_len;
+  // The base offset is unknown until the root page exists (secondary stores).
+  if (base_off == BASE_OFF_UNSET) {
+    return;
+  }
+  finalize_layout(space_ref, base_off);
+}
+
+void RootPage::finalize_layout(Space::Ref space_ref, Page::Offset base_off) {
+  assert(base_off != BASE_OFF_UNSET);
+  m_base_off = base_off;
 
   // Calculate maximum free slots based on available page space
   uint32_t page_size = Page::get_size(space_ref);
@@ -53,16 +63,12 @@ void RootPage::init(Space::Ref space_ref, uint16_t col_len,
       page_size - free_slot_array_off() - Page::TRAILER_SIZE;
   uint16_t max_slots = static_cast<uint16_t>(available_space / FREE_SLOT_LEN);
 
-  // Cap at the configured maximum
-  if (max_slots > m_max_free_slots) {
-    max_slots = m_max_free_slots;
-  }
-
-  m_max_free_slots = max_slots;
+  m_max_free_slots = std::min(max_slots, MAX_FREE_SLOTS_CAP);
 }
 
 bool RootPage::format(Page &root_page, MtrCtx::Ref mtr, uint8_t format_version,
-                      std::string_view metadata) {
+                      std::string_view metadata,
+                      const Segment::RootInfo &root_info) {
   assert(root_page.is_loaded(Page::Latch::EXCLUSIVE));
 
   if (m_column_size == 0 || m_max_free_slots == 0 ||
@@ -70,9 +76,9 @@ bool RootPage::format(Page &root_page, MtrCtx::Ref mtr, uint8_t format_version,
     return true;
   }
 
-  uint8_t ns = root_page.read_integer_1(Page::HEADER_SIZE);
-  assert(ns == m_num_segments);
-  m_num_segments = ns;
+  // The layout set by init() / finalize_layout() must match the segment.
+  assert(root_info.num_segments == m_num_segments);
+  assert(root_info.data_offset == m_base_off);
 
   // Write version
   root_page.write_integer_1(version_off(), format_version, mtr);

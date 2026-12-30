@@ -90,17 +90,17 @@ bool MultiColumnStore::create(Space::Ref space_ref, Segment::TrxRef trx_ref,
   assert(num_storages >= (size_t)num_segments);
   Page::Ref root_page_ref;
 
-  if (Segment::create(space_ref, num_segments, trx_ref, root_page_ref) !=
-      Error::SUCCESS) {
+  Segment::RootInfo root_info;
+  if (Segment::create(space_ref, num_segments, trx_ref, root_page_ref,
+                      root_info) != Error::SUCCESS) {
     fill_error("create: failed to create segment", error_msg, error_msg_len,
                false);
     return true;
   }
 
   auto num_root_pages = static_cast<uint8_t>(num_storages);
-  primary.init(space_ref, root_page_ref, storages[0].col_len, num_segments,
-               num_root_pages, storages[0].metadata);
-  // The primary store owns the segment page and uses segment 0.
+  // The primary store owns the segment page and uses segment 0. It is
+  // initialized below, once the root page is loaded and its base offset known.
   primary.m_primary_root_page_ref = root_page_ref;
   primary.m_segment_index = 0;
 
@@ -109,7 +109,7 @@ bool MultiColumnStore::create(Space::Ref space_ref, Segment::TrxRef trx_ref,
   for (size_t i = 1; i < storages.size(); ++i) {
     m_stores[i].init(space_ref, Page::INVALID_REF, storages[i].col_len,
                      /*num_segments=*/1, /*num_root_pages=*/1,
-                     storages[i].metadata);
+                     storages[i].metadata, RootPage::BASE_OFF_UNSET);
   }
 
   {
@@ -125,8 +125,11 @@ bool MultiColumnStore::create(Space::Ref space_ref, Segment::TrxRef trx_ref,
       return true;
     }
 
+    primary.init(space_ref, root_page_ref, storages[0].col_len, num_segments,
+                 num_root_pages, storages[0].metadata, root_info.data_offset);
+
     bool err = primary.m_root.format(root_page, mtr, FORMAT_VERSION,
-                                     primary.m_metadata);
+                                     primary.m_metadata, root_info);
     mtr_ctx.commit();
 
     if (err) {
@@ -173,7 +176,13 @@ bool MultiColumnStore::init_root_page(uint8_t seg_idx, uint8_t root_idx,
     return true;
   }
 
-  Segment::Ref seg_head = Segment::get_header(primary_root, seg_idx);
+  Segment::Ref seg_head;
+  if (Segment::get_header(primary_root, seg_idx, seg_head) != Error::SUCCESS) {
+    fill_error("init_root_page: failed to get segment header", error_msg,
+               error_msg_len, false);
+    mtr_ctx.commit();
+    return true;
+  }
 
   Page new_page;
   if (new_page.load_new(seg_head, mtr) != Error::SUCCESS) {
@@ -182,19 +191,19 @@ bool MultiColumnStore::init_root_page(uint8_t seg_idx, uint8_t root_idx,
     mtr_ctx.commit();
     return true;
   }
-
-  // Copy the segment header to the root page so page allocation does not
-  // need to access the primary root. The header is immutable after segment
-  // creation, so copies on other root pages remain valid.
-  {
-    static_assert(Segment::NUM_SEGMENTS_SIZE == 1, "num_segments is 1 byte");
-    new_page.write_integer_1(Page::HEADER_SIZE, 1, mtr);
-    new_page.write_string(Page::HEADER_SIZE + Segment::NUM_SEGMENTS_SIZE,
-                          static_cast<const unsigned char *>(seg_head),
-                          Segment::HEADER_SIZE, mtr);
+  Segment::RootInfo root_info;
+  if (Segment::format_secondary_root(new_page, seg_head, mtr, root_info) !=
+      Error::SUCCESS) {
+    fill_error("init_root_page: failed to format secondary root page",
+               error_msg, error_msg_len, false);
+    mtr_ctx.commit();
+    return true;
   }
 
-  if (target.m_root.format(new_page, mtr, FORMAT_VERSION, target.m_metadata)) {
+  target.m_root.finalize_layout(space_ref, root_info.data_offset);
+
+  if (target.m_root.format(new_page, mtr, FORMAT_VERSION, target.m_metadata,
+                           root_info)) {
     fill_error("init_root_page: failed to format root page", error_msg,
                error_msg_len, true);
     mtr_ctx.commit();
@@ -227,28 +236,39 @@ bool MultiColumnStore::load(Column::StorageRef storage_ref,
   decode_ref(space_ref, root_page_ref);
 
   // Bootstraps a RootPage from a latched page and extracts its metadata.
-  // Returns the bootstrapped RootPage so the caller can use it to compute
-  // further offsets before the MTR is committed.
+  // Fills the bootstrapped RootPage so the caller can use it to compute
+  // further offsets before the MTR is committed. Returns true on failure.
   struct PageInfo {
-    uint8_t num_segs;
-    uint8_t num_other_root_pages;
-    uint16_t col_len;
+    uint8_t num_segs = 0;
+    uint8_t num_other_root_pages = 0;
+    uint16_t col_len = 0;
+    Page::Offset base_off = RootPage::BASE_OFF_UNSET;
     std::string metadata;
     RootPage rp;
   };
-  auto read_page_info = [](const Page &page) -> PageInfo {
-    RootPage rp;
-    // Stage 1: set N only (enables storage_metadata_len_off()).
-    uint8_t ns = page.read_integer_1(Page::HEADER_SIZE);
-    rp.set_layout(ns, 0, 1);
+  auto read_page_info = [](const Page &page, PageInfo &info) -> bool {
+    RootPage &rp = info.rp;
+    Segment::RootInfo root_info;
+    if (Segment::get_root_info(page, root_info) != Error::SUCCESS) {
+      return true;
+    }
+    uint8_t ns = root_info.num_segments;
+    Page::Offset base = root_info.data_offset;
+    // Stage 1: set N and base offset (enables storage_metadata_len_off()).
+    rp.set_layout(ns, base, 0, 1);
     // Stage 2: read metadata length (enables num_other_root_pages_off()).
     uint8_t ml = page.read_integer_1(rp.storage_metadata_len_off());
-    rp.set_layout(ns, ml, 1);
-    // Stage 3: read K and finalize layout.
+    rp.set_layout(ns, base, ml, 1);
+    // Stage 3: read K (all offsets are now usable).
     uint8_t nrp = page.read_integer_1(rp.num_other_root_pages_off());
-    rp.set_layout(ns, ml, nrp);
-    return {ns, nrp, page.read_integer_2(rp.column_size_off()),
-            rp.read_metadata(page), std::move(rp)};
+    rp.set_layout(ns, base, ml, nrp);
+
+    info.num_segs = ns;
+    info.num_other_root_pages = nrp;
+    info.col_len = page.read_integer_2(rp.column_size_off());
+    info.base_off = base;
+    info.metadata = rp.read_metadata(page);
+    return false;
   };
 
   MtrCtx mtr_ctx;
@@ -261,7 +281,13 @@ bool MultiColumnStore::load(Column::StorageRef storage_ref,
     mtr_ctx.commit();
     return true;
   }
-  auto info0 = read_page_info(primary_root);
+  PageInfo info0;
+  if (read_page_info(primary_root, info0)) {
+    fill_error("load: failed to read primary root page layout", error_msg,
+               error_msg_len, false);
+    mtr_ctx.commit();
+    return true;
+  }
   uint8_t num_root_pages = info0.num_other_root_pages + 1;
 
   // Collect all K other root page refs before releasing the latch.
@@ -280,7 +306,7 @@ bool MultiColumnStore::load(Column::StorageRef storage_ref,
   assert(m_stores.empty());
   m_stores.resize(num_root_pages);
   m_stores[0].init(space_ref, root_page_ref, info0.col_len, info0.num_segs,
-                   num_root_pages, info0.metadata);
+                   num_root_pages, info0.metadata, info0.base_off);
   m_stores[0].m_primary_root_page_ref = root_page_ref;
   m_stores[0].m_segment_index = 0;
 
@@ -291,7 +317,7 @@ bool MultiColumnStore::load(Column::StorageRef storage_ref,
     if (ref == Page::INVALID_REF) {
       m_stores[i].init(space_ref, Page::INVALID_REF, specs[i].col_len,
                        /*num_segments=*/1, /*num_root_pages=*/1,
-                       specs[i].metadata);
+                       specs[i].metadata, RootPage::BASE_OFF_UNSET);
       continue;
     }
 
@@ -305,14 +331,21 @@ bool MultiColumnStore::load(Column::StorageRef storage_ref,
       sec_mtr_ctx.commit();
       return true;
     }
-    auto info = read_page_info(sec_root);
+    PageInfo info;
+    if (read_page_info(sec_root, info)) {
+      fill_error("load: failed to read secondary root page layout", error_msg,
+                 error_msg_len, false);
+      sec_mtr_ctx.commit();
+      return true;
+    }
     sec_mtr_ctx.commit();
 
     assert(info.num_segs == 1);
     assert(info.num_other_root_pages == 0);
 
     m_stores[i].init(space_ref, ref, info.col_len, info.num_segs,
-                     info.num_other_root_pages + 1, info.metadata);
+                     info.num_other_root_pages + 1, info.metadata,
+                     info.base_off);
     m_stores[i].m_primary_root_page_ref = root_page_ref;
   }
 
@@ -356,12 +389,13 @@ bool MultiColumnStore::get_root_index(MtrCtx::Ref mctx, Column::Ref col_ref,
 
 void ColumnStore::init(Space::Ref space_ref, Page::Ref root_page_ref,
                        uint16_t col_len, uint8_t num_segments,
-                       uint8_t num_root_pages, std::string_view metadata) {
+                       uint8_t num_root_pages, std::string_view metadata,
+                       Page::Offset base_off) {
   m_space_ref = space_ref;
   m_root_page_ref = root_page_ref;
   m_metadata = metadata;
   m_root.init(space_ref, col_len, num_segments, num_root_pages,
-              static_cast<uint8_t>(metadata.size()));
+              static_cast<uint8_t>(metadata.size()), base_off);
   m_data.init(space_ref, col_len);
 }
 
@@ -465,8 +499,13 @@ bool ColumnStore::insert(MtrCtx::Ref mctx, Segment::TrxRef trx_ref,
     m_root.page_select(root_page, m_space_ref, data_page_ref, cur_free_slots);
 
     if (data_page_ref == Page::INVALID_REF) {
-      Segment::Ref seg_head =
-          Segment::get_header(root_page, RootPage::DEFAULT_SEGMENT_IDX);
+      Segment::Ref seg_head;
+      if (Segment::get_header(root_page, RootPage::DEFAULT_SEGMENT_IDX,
+                              seg_head) != Error::SUCCESS) {
+        fill_error("insert: failed to get segment header", error_msg,
+                   error_msg_len, false);
+        return true;
+      }
       if (data_page.load_new(seg_head, mtr) != Error::SUCCESS) {
         fill_error("insert: failed to allocate new data page", error_msg,
                    error_msg_len, false);

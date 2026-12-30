@@ -1,0 +1,459 @@
+# restart
+INSTALL EXTENSION vsql_vector;
+CREATE TABLESPACE ts1 ADD DATAFILE 'ts1.ibd';
+SET GLOBAL innodb_print_ddl_logs = ON;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+#
+# Committed CREATE INDEX and DROP INDEX leave nothing in the DDL log
+#
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+FREE tree replays: 0
+ALTER TABLE t DROP INDEX idx_v;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+#
+# Crash during CREATE INDEX after the B-tree was logged: the index is
+# rolled back.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_tree_log_1';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+#
+# Crash during CREATE INDEX after the segments were logged: the index is
+# rolled back.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_1';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 0
+#
+# Crash during CREATE INDEX after the segment record was deleted by the
+# uncommitted transaction: the index is rolled back.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_delete_1';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 0
+#
+# Crash during CREATE INDEX before the segments are logged. Nothing refers
+# to the first segment, so it stays allocated.
+#
+SET SESSION debug = '+d,ddl_log_crash_before_free_segments_log_1';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+FREE tree replays: 0
+# The index can be created after the recoveries
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+#
+# Crash during DROP INDEX after the B-tree was logged, before it commits:
+# the drop is rolled back and the index is intact.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_tree_log_1';
+ALTER TABLE t DROP INDEX idx_v;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+FREE tree replays: 0
+#
+# Crash during DROP INDEX after the segments were logged, before it commits:
+# the drop is rolled back and the index is intact.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_1';
+ALTER TABLE t DROP INDEX idx_v;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+FREE tree replays: 0
+# The index can still be written
+INSERT INTO t VALUES (4, '[0.5,0,0,0]');
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+4
+1
+2
+DELETE FROM t WHERE id = 4;
+#
+# Crash after DROP INDEX committed, before the post DDL step: the segments
+# and the B-tree are freed by the replay at startup.
+#
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+ALTER TABLE t DROP INDEX idx_v;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+#
+# Crash after the replay freed the segments, before the log record is
+# deleted: the record is replayed again at startup.
+#
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_replay_1';
+ALTER TABLE t DROP INDEX idx_v;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+# The index can be created again
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+#
+# A COPY rebuild frees the segments and B-trees of the old table
+#
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+FREE tree replays: 2
+#
+# Crash during a COPY rebuild after the new column store segment was logged:
+# the old table is intact.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_1';
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+FREE tree replays: 0
+#
+# Crash during a COPY rebuild after the new index segments were logged: the
+# new column store and index are freed by the replay.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_2';
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 2 segments
+  freed 1 segments
+FREE tree replays: 1
+#
+# Crash after a COPY rebuild committed, before the post DDL step: the old
+# table is freed by the replay at startup.
+#
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+FREE tree replays: 2
+#
+# Crash during DROP TABLE before it commits: the drop is rolled back and
+# nothing is freed.
+#
+SET SESSION debug = '+d,ddl_log_crash_before_drop_log_1';
+DROP TABLE t;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+FREE tree replays: 0
+#
+# Crash after DROP TABLE committed, before the post DDL step: the column
+# store, the index segments and the B-trees are freed by the replay.
+#
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+DROP TABLE t;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't';
+Tables_in_test (t)
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+FREE tree replays: 2
+#
+# TRUNCATE TABLE with an index: the table is dropped and created again
+#
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+TRUNCATE TABLE t;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+FREE tree replays: 2
+INSERT INTO t VALUES (4, '[1,0,0,0]'), (5, '[0,3,0,0]');
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+4
+5
+#
+# DROP TABLE with an index
+#
+DROP TABLE t;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+FREE tree replays: 2
+# Cleanup
+SET GLOBAL innodb_print_ddl_logs = OFF;
+DROP TABLESPACE ts1;
+UNINSTALL EXTENSION vsql_vector;

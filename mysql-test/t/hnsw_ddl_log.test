@@ -1,0 +1,246 @@
+# DDL logging of an HNSW index on an SVECTOR column.
+#
+# The index creates segments through the storage API and, as it declares
+# HAS_COLUMN_REF, a mapping B-tree. The segments are DDL logged as FREE SEGMENTS
+# and the B-tree as FREE. The tables here live in a general tablespace, as
+# neither is freed on DROP TABLE of a file-per-table tablespace.
+#
+# With innodb_print_ddl_logs the server logs each time it has freed segments or
+# replayed a FREE record. The test prints both after each step.
+#
+# CHECK TABLE is run only while the table has no HNSW index: the server does not
+# support it on a custom index and marks the index as corrupted.
+#
+# The server tests this mirrors are knn_ddl_log and storage_segment_ddl_log.
+
+--source ddl_log_init.inc
+
+--let $create_idx = CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw)
+--let $drop_idx = ALTER TABLE t DROP INDEX idx_v
+--let $search = SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3
+
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+
+--echo #
+--echo # Committed CREATE INDEX and DROP INDEX leave nothing in the DDL log
+--echo #
+--eval $create_idx
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--eval $drop_idx
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during CREATE INDEX after the B-tree was logged: the index is
+--echo # rolled back.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_tree_log_1
+--let $crash_stmt = $create_idx
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during CREATE INDEX after the segments were logged: the index is
+--echo # rolled back.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_log_1
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during CREATE INDEX after the segment record was deleted by the
+--echo # uncommitted transaction: the index is rolled back.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_delete_1
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during CREATE INDEX before the segments are logged. Nothing refers
+--echo # to the first segment, so it stays allocated.
+--echo #
+--let $crash_point = ddl_log_crash_before_free_segments_log_1
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo # The index can be created after the recoveries
+--eval $create_idx
+--eval $search
+--source ddl_log_rows.inc
+
+--echo #
+--echo # Crash during DROP INDEX after the B-tree was logged, before it commits:
+--echo # the drop is rolled back and the index is intact.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_tree_log_1
+--let $crash_stmt = $drop_idx
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during DROP INDEX after the segments were logged, before it commits:
+--echo # the drop is rolled back and the index is intact.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_log_1
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo # The index can still be written
+INSERT INTO t VALUES (4, '[0.5,0,0,0]');
+--eval $search
+DELETE FROM t WHERE id = 4;
+
+--echo #
+--echo # Crash after DROP INDEX committed, before the post DDL step: the segments
+--echo # and the B-tree are freed by the replay at startup.
+--echo #
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash after the replay freed the segments, before the log record is
+--echo # deleted: the record is replayed again at startup.
+--echo #
+--eval $create_idx
+--let $crash_point = ddl_log_crash_after_free_segments_replay_1
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+# The number of replays depends on what was flushed before the crash. Only reset
+# the counts.
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--enable_result_log
+
+--echo # The index can be created again
+--eval $create_idx
+--eval $search
+
+--echo #
+--echo # A COPY rebuild frees the segments and B-trees of the old table
+--echo #
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--let $crash_stmt = ALTER TABLE t FORCE, ALGORITHM=COPY
+--echo #
+--echo # Crash during a COPY rebuild after the new column store segment was logged:
+--echo # the old table is intact.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_log_1
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during a COPY rebuild after the new index segments were logged: the
+--echo # new column store and index are freed by the replay.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_log_2
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash after a COPY rebuild committed, before the post DDL step: the old
+--echo # table is freed by the replay at startup.
+--echo #
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash during DROP TABLE before it commits: the drop is rolled back and
+--echo # nothing is freed.
+--echo #
+--let $crash_point = ddl_log_crash_before_drop_log_1
+--let $crash_stmt = DROP TABLE t
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash after DROP TABLE committed, before the post DDL step: the column
+--echo # store, the index segments and the B-trees are freed by the replay.
+--echo #
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't';
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # TRUNCATE TABLE with an index: the table is dropped and created again
+--echo #
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+--eval $create_idx
+TRUNCATE TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+INSERT INTO t VALUES (4, '[1,0,0,0]'), (5, '[0,3,0,0]');
+--eval $search
+
+--echo #
+--echo # DROP TABLE with an index
+--echo #
+DROP TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--source ddl_log_cleanup.inc

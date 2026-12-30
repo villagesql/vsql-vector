@@ -1,0 +1,24 @@
+INSTALL EXTENSION vsql_vector;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,1,0,0]'), (3, '[0,0,1,0]');
+# --- Control: CREATE INDEX and DROP INDEX ---
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+DROP INDEX idx_v ON t;
+not_grown
+1
+# --- CREATE INDEX that fails on the third row ---
+SET SESSION debug = '+d,custom_index_build_insert_fail';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: InnoDB: Custom type operation failed. See server error log for details.
+SET SESSION debug = '-d,custom_index_build_insert_fail';
+not_grown
+1
+# --- The index can still be created ---
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[1,0.5,0,0]') LIMIT 3;
+id
+1
+2
+3
+DROP TABLE t;
+UNINSTALL EXTENSION vsql_vector;
