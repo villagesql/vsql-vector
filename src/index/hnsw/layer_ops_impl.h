@@ -372,6 +372,7 @@ bool LayerOperations<Graph, Policy>::evaluate_distances(
   }
   // Distance computations are independent and could be parallelized
   // if Graph::distance() is thread-safe.
+  hnsw_count_distances(candidates.size() - begin);
   for (size_t i = begin; i < candidates.size(); ++i) {
     Candidate &candidate = candidates[i];
     TrxPair resolved;
