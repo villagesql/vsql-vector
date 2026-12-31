@@ -1,0 +1,11 @@
+{
+  "name": "vsql_vector",
+  "label": "vsql_vector",
+  "version": "0.0.1",
+  "description": "Vector data type and similarity search for VillageSQL",
+  "maturity": "dev",
+  "license": "GPL-2.0",
+  "author": "VillageSQL Community",
+  "build_model": "cmake",
+  "abi_status": "dev"
+}
