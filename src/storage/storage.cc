@@ -527,8 +527,7 @@ bool ColumnStore::insert(MtrCtx::Ref mctx, Segment::TrxRef trx_ref,
 }
 
 bool ColumnStore::fetch(MtrCtx::Ref mctx, Column::Ref col_ref, bool for_update,
-                        Column::Data &col_data, Column::Data &rowid_prefix,
-                        Segment::TrxRef &trx_ref,
+                        Column::Data &col_data, Segment::TrxRef &trx_ref,
                         Segment::TrxRef &delete_trx_ref, char *error_msg,
                         uint32_t error_msg_len) {
   // Step 1: Decode column reference to get page and slot
@@ -579,10 +578,6 @@ bool ColumnStore::fetch(MtrCtx::Ref mctx, Column::Ref col_ref, bool for_update,
   Page::Offset col_data_offset = rec_offset + DataPage::REC_HEADER_SIZE;
   col_data.data = data_page.get_data() + col_data_offset;
   col_data.length = m_root.get_column_size();
-
-  // Step 7: We don't store rowid_prefix for SVECTOR
-  rowid_prefix.data = nullptr;
-  rowid_prefix.length = 0;
 
   return false;
 }
@@ -922,23 +917,19 @@ bool ColumnStorage::load(Ctx *storage, Column::StorageRef storage_ref,
 
 bool ColumnStorage::insert(Ctx *storage, MtrCtx::Ref mctx,
                            Segment::TrxRef trx_ref, Column::Data col_data,
-                           Column::Data rowid_prefix, Column::Ref *col_ref,
-                           char *error_msg, uint32_t error_msg_len) {
-  // Ignore rowid prefix. Currently we don't support fetching the record back
-  // from column reference.
-  (void)rowid_prefix;
+                           Column::Ref *col_ref, char *error_msg,
+                           uint32_t error_msg_len) {
   return storage->user()->m_stores[0].insert(mctx, trx_ref, col_data, *col_ref,
                                              error_msg, error_msg_len);
 }
 
 bool ColumnStorage::select(Ctx *storage, MtrCtx::Ref mctx, Column::Ref col_ref,
-                           Column::Data *col_data, Column::Data *rowid_prefix,
-                           Segment::TrxRef *trx_ref,
+                           Column::Data *col_data, Segment::TrxRef *trx_ref,
                            Segment::TrxRef *delete_trx_ref, char *error_msg,
                            uint32_t error_msg_len) {
   return storage->user()->m_stores[0].fetch(
-      mctx, col_ref, /*for_update=*/false, *col_data, *rowid_prefix, *trx_ref,
-      *delete_trx_ref, error_msg, error_msg_len);
+      mctx, col_ref, /*for_update=*/false, *col_data, *trx_ref, *delete_trx_ref,
+      error_msg, error_msg_len);
 }
 
 bool ColumnStorage::mark_delete(Ctx *storage, MtrCtx::Ref mctx,
