@@ -25,9 +25,10 @@
 #define VILLAGESQL_VSQL_VECTOR_SRC_INDEX_HNSW_LAYER_OPS_H
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <queue>
-#include <unordered_set>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -46,6 +47,105 @@ public:
 
 private:
   using std::priority_queue<Args...>::c;
+};
+
+// The set of node keys a search has reached. One flat array of keys with
+// linear probing, kept at most half full, so a lookup is usually a single
+// cache miss. A std::unordered_set allocates a node per key and costs a
+// second dependent miss per lookup.
+//
+// insert() is the only operation, so there are no erases and no tombstones.
+// Occupancy is a flag rather than a reserved key value, since the key type
+// belongs to the Graph and need not leave a value free.
+template <typename Key>
+class VisitedSet {
+public:
+  // Returns true if key was not in the set.
+  bool insert(const Key &key) {
+    const uint64_t k = to_u64(key);
+    if ((m_count + 1) * 2 > m_slots.size()) grow();
+    uint64_t i = mix(k) & m_mask;
+    for (;;) {
+      Slot &slot = m_slots[static_cast<size_t>(i)];
+      if (!slot.used) {
+        slot.key = k;
+        slot.used = true;
+        ++m_count;
+        return true;
+      }
+      if (slot.key == k) return false;
+      i = (i + 1) & m_mask;
+    }
+  }
+
+  // Keeps the allocation, so a LayerOperations reused across levels and
+  // inserts stops reallocating once the table fits its largest search.
+  void clear() {
+    if (m_count == 0) return;
+    std::fill(m_slots.begin(), m_slots.end(), Slot{});
+    m_count = 0;
+  }
+
+  bool empty() const { return m_count == 0; }
+
+  // Makes room for keys entries without regrowing.
+  void reserve(size_t keys) {
+    size_t next = m_slots.empty() ? kInitialSlots : m_slots.size();
+    while (keys * 2 > next) next *= 2;
+    if (next > m_slots.size()) rehash(next);
+  }
+
+private:
+  struct Slot {
+    uint64_t key = 0;
+    bool used = false;
+  };
+
+  static constexpr size_t kInitialSlots = 256;
+
+  // An Id<> in the real graph, a plain integer in the tests.
+  template <typename K>
+  static auto to_u64(const K &k) -> decltype(static_cast<uint64_t>(k.value)) {
+    return static_cast<uint64_t>(k.value);
+  }
+  template <typename K>
+  static auto to_u64(const K &k)
+      -> std::enable_if_t<std::is_integral_v<K>, uint64_t> {
+    return static_cast<uint64_t>(k);
+  }
+
+  // splitmix64 finalizer. A key is a Column::Ref, whose low bits repeat
+  // from page to page, and std::hash<uint64_t> is the identity in
+  // libstdc++.
+  static uint64_t mix(uint64_t x) {
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    return x;
+  }
+
+  void grow() {
+    rehash(m_slots.empty() ? kInitialSlots : m_slots.size() * 2);
+  }
+
+  void rehash(size_t next) {
+    std::vector<Slot> moved(next);
+    const uint64_t mask = next - 1;
+    for (const Slot &slot : m_slots) {
+      if (!slot.used) continue;
+      uint64_t i = mix(slot.key) & mask;
+      while (moved[static_cast<size_t>(i)].used) i = (i + 1) & mask;
+      moved[static_cast<size_t>(i)] = slot;
+    }
+    m_slots.swap(moved);
+    m_mask = mask;
+  }
+
+  std::vector<Slot> m_slots;
+  uint64_t m_mask = 0;
+  size_t m_count = 0;
 };
 
 } // namespace detail
@@ -75,7 +175,8 @@ private:
 //   bool neighbours(const Node&, LevelId level, std::vector<Node>& out);
 //
 // Graph::Node must provide:
-//   using KeyType = ...;  // Hashable and equality comparable.
+//   // An integer, or a type with an integer member named value.
+//   using KeyType = ...;
 //   KeyType key() const;
 //
 // Policy<Graph> must provide:
@@ -300,7 +401,7 @@ private:
   // descent through the graph).
   LevelId m_level{};
 
-  std::unordered_set<typename Node::KeyType> m_visited;
+  detail::VisitedSet<typename Node::KeyType> m_visited;
   MinQueue<Candidate> m_candidates;
   MaxQueue<Candidate> m_results;
   // Used in place of m_results when m_track_trx is set.
