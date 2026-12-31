@@ -12,9 +12,9 @@ value INT
 ) ENGINE=InnoDB;
 # Insert and commit data
 INSERT INTO vector_restart_test VALUES
-(1, 'row1', '[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]', '[0.1, 0.2, 0.3, 0.4, 0.5, 0.6]', 100),
-(2, 'row2', '[2.0, 3.0, 4.0, 5.0, 6.0, 7.0]', '[0.2, 0.3, 0.4, 0.5, 0.6, 0.7]', 200),
-(3, 'row3', '[3.0, 4.0, 5.0, 6.0, 7.0, 8.0]', '[0.3, 0.4, 0.5, 0.6, 0.7, 0.8]', 300);
+(1, 'row1', SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]'), SVECTOR::from_string('[0.1, 0.2, 0.3, 0.4, 0.5, 0.6]'), 100),
+(2, 'row2', SVECTOR::from_string('[2.0, 3.0, 4.0, 5.0, 6.0, 7.0]'), SVECTOR::from_string('[0.2, 0.3, 0.4, 0.5, 0.6, 0.7]'), 200),
+(3, 'row3', SVECTOR::from_string('[3.0, 4.0, 5.0, 6.0, 7.0, 8.0]'), SVECTOR::from_string('[0.3, 0.4, 0.5, 0.6, 0.7, 0.8]'), 300);
 # Verify data before restart
 SELECT id, name, VECTOR_FORMAT(embedding, 2) AS embedding_str, VECTOR_FORMAT(metadata_vec, 2) AS metadata_str, value
 FROM vector_restart_test ORDER BY id;
@@ -52,14 +52,14 @@ record_count
 #
 # Insert more committed data
 INSERT INTO vector_restart_test VALUES
-(4, 'row4', '[4.0, 5.0, 6.0, 7.0, 8.0, 9.0]', '[0.4, 0.5, 0.6, 0.7, 0.8, 0.9]', 400),
-(5, 'row5', '[5.0, 6.0, 7.0, 8.0, 9.0, 10.0]', '[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]', 500);
+(4, 'row4', SVECTOR::from_string('[4.0, 5.0, 6.0, 7.0, 8.0, 9.0]'), SVECTOR::from_string('[0.4, 0.5, 0.6, 0.7, 0.8, 0.9]'), 400),
+(5, 'row5', SVECTOR::from_string('[5.0, 6.0, 7.0, 8.0, 9.0, 10.0]'), SVECTOR::from_string('[0.5, 0.6, 0.7, 0.8, 0.9, 1.0]'), 500);
 COMMIT;
 # Start transaction with uncommitted data
 START TRANSACTION;
 INSERT INTO vector_restart_test VALUES
-(6, 'row6', '[6.0, 7.0, 8.0, 9.0, 10.0, 11.0]', '[0.6, 0.7, 0.8, 0.9, 1.0, 1.1]', 600),
-(7, 'row7', '[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]', '[0.7, 0.8, 0.9, 1.0, 1.1, 1.2]', 700);
+(6, 'row6', SVECTOR::from_string('[6.0, 7.0, 8.0, 9.0, 10.0, 11.0]'), SVECTOR::from_string('[0.6, 0.7, 0.8, 0.9, 1.0, 1.1]'), 600),
+(7, 'row7', SVECTOR::from_string('[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]'), SVECTOR::from_string('[0.7, 0.8, 0.9, 1.0, 1.1, 1.2]'), 700);
 # Verify uncommitted data is visible in current transaction
 SELECT id, name, VECTOR_FORMAT(embedding, 2) AS embedding_str, VECTOR_FORMAT(metadata_vec, 2) AS metadata_str, value
 FROM vector_restart_test ORDER BY id;
@@ -109,8 +109,8 @@ record_count
 #
 # Update some SVECTOR data and commit
 UPDATE vector_restart_test
-SET embedding = '[10.0, 20.0, 30.0, 40.0, 50.0, 60.0]',
-metadata_vec = '[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]',
+SET embedding = SVECTOR::from_string('[10.0, 20.0, 30.0, 40.0, 50.0, 60.0]'),
+metadata_vec = SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]'),
 value = 999
 WHERE id = 1;
 COMMIT;
@@ -191,7 +191,7 @@ record_count
 START TRANSACTION;
 # Insert new row
 INSERT INTO vector_restart_test VALUES
-(8, 'row8', '[8.0, 9.0, 10.0, 11.0, 12.0, 13.0]', '[0.8, 0.9, 1.0, 1.1, 1.2, 1.3]', 800);
+(8, 'row8', SVECTOR::from_string('[8.0, 9.0, 10.0, 11.0, 12.0, 13.0]'), SVECTOR::from_string('[0.8, 0.9, 1.0, 1.1, 1.2, 1.3]'), 800);
 # Update existing row
 UPDATE vector_restart_test SET value = 777 WHERE id = 3;
 # Delete existing row

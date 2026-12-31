@@ -7,8 +7,8 @@ v SVECTOR(1024) NOT NULL
 ) ENGINE=InnoDB;
 SET @v1024 = CONCAT('[', REPEAT('1,', 1023), '1]');
 INSERT INTO t_large VALUES
-(1, @v1024), (2, @v1024), (3, @v1024), (4, @v1024), (5, @v1024),
-(6, @v1024), (7, @v1024), (8, @v1024), (9, @v1024), (10, @v1024);
+(1, SVECTOR::from_string(@v1024)), (2, SVECTOR::from_string(@v1024)), (3, SVECTOR::from_string(@v1024)), (4, SVECTOR::from_string(@v1024)), (5, SVECTOR::from_string(@v1024)),
+(6, SVECTOR::from_string(@v1024)), (7, SVECTOR::from_string(@v1024)), (8, SVECTOR::from_string(@v1024)), (9, SVECTOR::from_string(@v1024)), (10, SVECTOR::from_string(@v1024));
 # Verify all 10 rows inserted
 SELECT COUNT(*) AS total FROM t_large;
 total
@@ -49,7 +49,7 @@ max_dim
 3072
 SET @v3072 = CONCAT('[', REPEAT('1,', 3071), '1]');
 INSERT INTO t_max VALUES
-(1, @v3072), (2, @v3072), (3, @v3072), (4, @v3072), (5, @v3072);
+(1, SVECTOR::from_string(@v3072)), (2, SVECTOR::from_string(@v3072)), (3, SVECTOR::from_string(@v3072)), (4, SVECTOR::from_string(@v3072)), (5, SVECTOR::from_string(@v3072));
 # Verify all 5 rows inserted
 SELECT COUNT(*) AS total FROM t_max;
 total
@@ -74,7 +74,7 @@ id	matches
 # observe page reuse here, but exercising the path verifies no crash/error.
 # Round 1: delete two rows, wait for purge, re-insert two rows
 DELETE FROM t_max WHERE id IN (1, 2);
-INSERT INTO t_max VALUES (6, @v3072), (7, @v3072);
+INSERT INTO t_max VALUES (6, SVECTOR::from_string(@v3072)), (7, SVECTOR::from_string(@v3072));
 SELECT COUNT(*) AS total FROM t_max;
 total
 5
@@ -87,7 +87,7 @@ id
 7
 # Round 2: delete all current rows, wait for purge, re-insert fresh rows
 DELETE FROM t_max;
-INSERT INTO t_max VALUES (11, @v3072), (12, @v3072), (13, @v3072);
+INSERT INTO t_max VALUES (11, SVECTOR::from_string(@v3072)), (12, SVECTOR::from_string(@v3072)), (13, SVECTOR::from_string(@v3072));
 SELECT COUNT(*) AS total FROM t_max;
 total
 3

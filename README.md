@@ -74,6 +74,15 @@ UNINSTALL EXTENSION vsql_vector;
 
 `SVECTOR(N)` declares a fixed length float32 vector column with dimension `N`. Every row in that column stores exactly `N` floats. The maximum supported dimension is 3072.
 
+A vector's value is its binary form: its little-endian float32 elements with no
+header, which is what `numpy.asarray(v, '<f4').tobytes()` produces. A value in
+the binary charset (a `_binary` literal, a hex literal such as `0x...` or
+`X'...'`, a binary prepared-statement parameter, a `VARBINARY` column) is read
+as that form, and the server returns a vector in that form wherever it uses it
+as a string. Text goes in through `SVECTOR::from_string('[...]')` and comes out
+through `SVECTOR::to_string(v)`; a text string given directly is an error.
+Elements must be finite: NaN and infinite elements are rejected.
+
 ```sql
 -- Create a table with a vector column
 CREATE TABLE embeddings (
@@ -85,11 +94,12 @@ CREATE TABLE embeddings (
 ALTER TABLE embeddings ADD COLUMN vec2 SVECTOR(4) NULL;
 
 -- Insert vectors (number of elements must match the declared dimension)
-INSERT INTO embeddings VALUES (1, '[1.0, 2.0, 3.0, 4.0]', NULL);  -- reference
-INSERT INTO embeddings VALUES (2, '[1.0, 2.0, 3.0, 5.0]', NULL);  -- L1 dist from id=1: 1
-INSERT INTO embeddings VALUES (3, '[1.0, 2.0, 5.0, 4.0]', NULL);  -- L1 dist from id=1: 2
-INSERT INTO embeddings VALUES (4, '[2.0, 4.0, 6.0, 8.0]', NULL);  -- L1 dist from id=1: 10
-INSERT INTO embeddings VALUES (5, '[9.0, 8.0, 7.0, 6.0]', NULL);  -- L1 dist from id=1: 20
+-- The same row in binary form: INSERT INTO embeddings VALUES (1, X'0000803F000000400000404000008040', NULL);
+INSERT INTO embeddings VALUES (1, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]'), NULL);  -- reference
+INSERT INTO embeddings VALUES (2, SVECTOR::from_string('[1.0, 2.0, 3.0, 5.0]'), NULL);  -- L1 dist from id=1: 1
+INSERT INTO embeddings VALUES (3, SVECTOR::from_string('[1.0, 2.0, 5.0, 4.0]'), NULL);  -- L1 dist from id=1: 2
+INSERT INTO embeddings VALUES (4, SVECTOR::from_string('[2.0, 4.0, 6.0, 8.0]'), NULL);  -- L1 dist from id=1: 10
+INSERT INTO embeddings VALUES (5, SVECTOR::from_string('[9.0, 8.0, 7.0, 6.0]'), NULL);  -- L1 dist from id=1: 20
 ```
 
 ### SQL Function Reference
@@ -115,6 +125,25 @@ INSERT INTO embeddings VALUES (5, '[9.0, 8.0, 7.0, 6.0]', NULL);  -- L1 dist fro
 
 Both arguments to a distance/similarity function must have the same dimension. All functions return NULL if either argument is NULL.
 
+A query vector can be given in either form. The binary form is much cheaper
+for a client to build than a decimal literal:
+
+```sql
+-- The query vector [1.0, 2.0, 3.0, 4.0] in binary form.
+SELECT id, L2_DISTANCE(vec, _binary X'0000803F000000400000404000008040') AS dist
+FROM embeddings
+ORDER BY dist
+LIMIT 1;
+-- Expected result: id=1 dist=0
+
+-- The same query vector as text.
+SELECT id, L2_DISTANCE(vec, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]')) AS dist
+FROM embeddings
+ORDER BY dist
+LIMIT 1;
+-- Expected result: id=1 dist=0
+```
+
 ### Example Queries
 
 ```sql
@@ -128,31 +157,22 @@ WHERE a.id = 1 AND b.id = 2;
 
 -- Nearest-neighbour search by L1 distance (full table scan)
 -- Note: HNSW index support is planned; today this performs a sequential scan.
--- The query vector is stored in a table row and joined in as a workaround
--- for the current limitation on inline constant vectors (see Known Limitations).
-SELECT id, L1_DISTANCE(vec, query.ref_vec) AS dist
-FROM embeddings,
-     (SELECT vec AS ref_vec FROM embeddings WHERE id = 1) AS query
+SELECT id, L1_DISTANCE(vec, SVECTOR::from_string('[1.0, 2.0, 3.0, 4.0]')) AS dist
+FROM embeddings
 ORDER BY dist ASC
 LIMIT 2;
 -- Expected result: id=1 dist=0, id=2 dist=1
 
--- TODO: once inline constant vector support is added, the intended syntax is:
--- SELECT id, L1_DISTANCE(vec, '[1.0, 2.0, 3.0, 4.0]') AS dist
--- FROM embeddings
--- ORDER BY dist ASC
--- LIMIT 2;
+-- Read a vector back as text
+SELECT id, SVECTOR::to_string(vec) AS vec FROM embeddings WHERE id = 1;
+-- Expected result: id=1 vec=[1,2,3,4]
 
 -- Update a vector value
-UPDATE embeddings SET vec = '[0.5, 0.5, 0.5, 0.5]' WHERE id = 1;
+UPDATE embeddings SET vec = SVECTOR::from_string('[0.5, 0.5, 0.5, 0.5]') WHERE id = 1;
 
 -- Delete a row containing a vector
 DELETE FROM embeddings WHERE id = 2;
 ```
-
-### Known Limitations
-
-- **Inline constant vectors**: Using `SVECTOR::FROM_STRING(...)` as a direct function argument (e.g., `SVECTOR_DISTANCE_L2(col, SVECTOR::FROM_STRING('[1,2,3,4]'))`) currently fails because constant folding for parameterized custom types is not yet supported. As a workaround, store the query vector in a table row and join against it (as shown in the nearest-neighbour example above).
 
 ## Testing
 

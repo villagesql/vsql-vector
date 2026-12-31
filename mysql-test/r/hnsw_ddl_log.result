@@ -3,12 +3,12 @@ INSTALL EXTENSION vsql_vector;
 CREATE TABLESPACE ts1 ADD DATAFILE 'ts1.ibd';
 SET GLOBAL innodb_print_ddl_logs = ON;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,4,0]'));
 #
 # Committed CREATE INDEX and DROP INDEX leave nothing in the DDL log
 #
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -134,7 +134,7 @@ Segment frees: 0
 FREE tree replays: 0
 # The index can be created after the recoveries
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -160,7 +160,7 @@ t	CREATE TABLE `t` (
   PRIMARY KEY (`id`),
   KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -188,7 +188,7 @@ t	CREATE TABLE `t` (
   PRIMARY KEY (`id`),
   KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -201,8 +201,8 @@ SET SESSION debug = '-d,skip_dd_table_access_check';
 Segment frees: 0
 FREE tree replays: 0
 # The index can still be written
-INSERT INTO t VALUES (4, '[0.5,0,0,0]');
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+INSERT INTO t VALUES (4, SVECTOR::from_string('[0.5,0,0,0]'));
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 4
 1
@@ -260,7 +260,7 @@ ddl_log_rows
 SET SESSION debug = '-d,skip_dd_table_access_check';
 # The index can be created again
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -269,7 +269,7 @@ id
 # A COPY rebuild frees the segments and B-trees of the old table
 #
 ALTER TABLE t FORCE, ALGORITHM=COPY;
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -299,7 +299,7 @@ t	CREATE TABLE `t` (
   PRIMARY KEY (`id`),
   KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -328,7 +328,7 @@ t	CREATE TABLE `t` (
   PRIMARY KEY (`id`),
   KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -358,7 +358,7 @@ t	CREATE TABLE `t` (
   PRIMARY KEY (`id`),
   KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -388,7 +388,7 @@ t	CREATE TABLE `t` (
   PRIMARY KEY (`id`),
   KEY `idx_v` (`v` `vsql_vector`.`hnsw_l2`) USING EXTENDED(`vsql_vector`.`hnsw`)
 ) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 1
 2
@@ -423,7 +423,7 @@ FREE tree replays: 2
 # TRUNCATE TABLE with an index: the table is dropped and created again
 #
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,4,0]'));
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
 TRUNCATE TABLE t;
 SET SESSION debug = '+d,skip_dd_table_access_check';
@@ -435,8 +435,8 @@ Segment frees: 2
   freed 1 segments
   freed 2 segments
 FREE tree replays: 2
-INSERT INTO t VALUES (4, '[1,0,0,0]'), (5, '[0,3,0,0]');
-SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+INSERT INTO t VALUES (4, SVECTOR::from_string('[1,0,0,0]')), (5, SVECTOR::from_string('[0,3,0,0]'));
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 id
 4
 5

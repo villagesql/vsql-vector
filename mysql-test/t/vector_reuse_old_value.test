@@ -40,7 +40,7 @@ while ($control < 2) {
   --echo # Delete and insert in one transaction: 0, in two transactions: 1. Now $control
   --echo #
   CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(1024));
-  --eval INSERT INTO t VALUES (1, '$vec1')
+  --eval INSERT INTO t VALUES (1, SVECTOR::from_string('$vec1'))
   --source include/villagesql/wait_innodb_history_purged.inc
 
   --echo # Batch 1: $rounds rounds of DELETE and INSERT of the same key, purge stopped
@@ -50,12 +50,12 @@ while ($control < 2) {
   while ($i < $rounds) {
     if ($control) {
       DELETE FROM t WHERE id = 1;
-      --eval INSERT INTO t VALUES (1, '$vec2')
+      --eval INSERT INTO t VALUES (1, SVECTOR::from_string('$vec2'))
     }
     if (!$control) {
       START TRANSACTION;
       DELETE FROM t WHERE id = 1;
-      --eval INSERT INTO t VALUES (1, '$vec2')
+      --eval INSERT INTO t VALUES (1, SVECTOR::from_string('$vec2'))
       COMMIT;
     }
     --inc $i
@@ -74,12 +74,12 @@ while ($control < 2) {
   while ($i < $rounds) {
     if ($control) {
       DELETE FROM t WHERE id = 1;
-      --eval INSERT INTO t VALUES (1, '$vec1')
+      --eval INSERT INTO t VALUES (1, SVECTOR::from_string('$vec1'))
     }
     if (!$control) {
       START TRANSACTION;
       DELETE FROM t WHERE id = 1;
-      --eval INSERT INTO t VALUES (1, '$vec1')
+      --eval INSERT INTO t VALUES (1, SVECTOR::from_string('$vec1'))
       COMMIT;
     }
     --inc $i

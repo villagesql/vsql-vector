@@ -16,9 +16,9 @@ call mtr.add_suppression("Couldn't write DDL LOG for");
 --enable_query_log
 
 --let $create_idx = CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw)
---let $search = SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3
+--let $search = SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3
 --let $create_t = CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1
---let $insert_t = INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]')
+--let $insert_t = INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,4,0]'))
 --let $size_query = SELECT FILE_SIZE FROM information_schema.innodb_tablespaces WHERE NAME = 'ts1'
 --let $rounds = 100
 
@@ -142,7 +142,7 @@ SHOW TABLES;
 --let $crash_point = ddl_log_before_post_ddl
 --source ddl_log_crash.inc
 SHOW TABLES;
-SELECT id FROM t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 --source ddl_log_rows.inc
 DROP TABLE t2;
 --source include/villagesql/print_segment_frees.inc
@@ -153,8 +153,8 @@ DROP TABLE t2;
 CREATE DATABASE db1;
 CREATE TABLE db1.t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
 CREATE TABLE db1.t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
-INSERT INTO db1.t1 VALUES (1, '[1,0,0,0]');
-INSERT INTO db1.t2 VALUES (2, '[0,2,0,0]');
+INSERT INTO db1.t1 VALUES (1, SVECTOR::from_string('[1,0,0,0]'));
+INSERT INTO db1.t2 VALUES (2, SVECTOR::from_string('[0,2,0,0]'));
 CREATE INDEX idx_v ON db1.t2 (v) USING EXTENDED(vsql_vector.hnsw);
 
 --echo # Crash before DROP DATABASE commits: both tables are intact
@@ -162,7 +162,7 @@ CREATE INDEX idx_v ON db1.t2 (v) USING EXTENDED(vsql_vector.hnsw);
 --let $crash_stmt = DROP DATABASE db1
 --source ddl_log_crash.inc
 SELECT id, v FROM db1.t1;
-SELECT id FROM db1.t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+SELECT id FROM db1.t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3;
 --source ddl_log_rows.inc
 --source include/villagesql/print_segment_frees.inc
 
