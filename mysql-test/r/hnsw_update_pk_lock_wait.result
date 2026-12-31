@@ -1,10 +1,10 @@
 INSTALL EXTENSION vsql_vector;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,3,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,3,0]'));
 # The other transaction rolls back
 START TRANSACTION;
-INSERT INTO t VALUES (100, '[0,0,0,4]');
+INSERT INTO t VALUES (100, SVECTOR::from_string('[0,0,0,4]'));
 UPDATE t SET id = 100 WHERE id = 1;
 ROLLBACK;
 SELECT id FROM t IGNORE INDEX (idx_v) ORDER BY id;
@@ -12,14 +12,14 @@ id
 2
 3
 100
-SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 10;
 id
 100
 2
 3
 # The other transaction commits
 START TRANSACTION;
-INSERT INTO t VALUES (101, '[0,0,0,5]');
+INSERT INTO t VALUES (101, SVECTOR::from_string('[0,0,0,5]'));
 UPDATE t SET id = 101 WHERE id = 2;
 COMMIT;
 ERROR 23000: Duplicate entry '101' for key 't.PRIMARY'
@@ -29,7 +29,7 @@ id
 3
 100
 101
-SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 10;
 id
 100
 2

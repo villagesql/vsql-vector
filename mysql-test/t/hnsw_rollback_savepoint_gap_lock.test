@@ -12,13 +12,13 @@
 INSTALL EXTENSION vsql_vector;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,3,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,3,0]'));
 
 --connect (con1, localhost, root,,)
 START TRANSACTION;
 DELETE FROM t WHERE id = 2;
 SAVEPOINT sp;
-INSERT INTO t VALUES (2, '[0,0,0,5]');
+INSERT INTO t VALUES (2, SVECTOR::from_string('[0,0,0,5]'));
 ROLLBACK TO SAVEPOINT sp;
 
 --echo # No lock on the supremum of the index after the partial rollback
@@ -27,7 +27,7 @@ SELECT COUNT(*) AS supremum_locks FROM performance_schema.data_locks
 
 --echo # Another session inserts, and does not wait for the transaction
 --connect (con2, localhost, root,,)
-INSERT INTO t VALUES (11, '[4,0,0,0]');
+INSERT INTO t VALUES (11, SVECTOR::from_string('[4,0,0,0]'));
 --echo # The index took no insert intention lock, and nothing waits
 SELECT COUNT(*) AS ii_locks FROM performance_schema.data_locks
   WHERE object_name = 't' AND index_name = 'idx_v' AND lock_mode LIKE '%INSERT_INTENTION%';
@@ -36,7 +36,7 @@ SELECT COUNT(*) AS lock_waits FROM performance_schema.data_lock_waits;
 --connection con2
 BEGIN;
 DELETE FROM t WHERE id = 1;
-UPDATE t SET v = '[0,0,0,1]' WHERE id = 3;
+UPDATE t SET v = SVECTOR::from_string('[0,0,0,1]') WHERE id = 3;
 SELECT COUNT(*) AS idx_locks FROM performance_schema.data_locks
   WHERE object_name = 't' AND index_name = 'idx_v';
 SELECT COUNT(*) AS lock_waits FROM performance_schema.data_lock_waits;
@@ -52,7 +52,7 @@ ROLLBACK;
 --connection default
 --source include/villagesql/wait_innodb_history_purged.inc
 SELECT id FROM t IGNORE INDEX (idx_v) ORDER BY id;
-SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 10;
 
 DROP TABLE t;
 UNINSTALL EXTENSION vsql_vector;

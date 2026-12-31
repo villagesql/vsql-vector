@@ -19,7 +19,7 @@
 --echo # Committed create and drop leave nothing in the DDL log
 --echo #
 --eval $create_t1
-INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+INSERT INTO t1 VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]'));
 SELECT id, v FROM t1 ORDER BY id;
 --source ddl_log_rows.inc
 DROP TABLE t1;
@@ -39,7 +39,7 @@ SHOW TABLES LIKE 't1';
 
 --echo # The tablespace is usable and the table can be created again
 --eval $create_t1
-INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+INSERT INTO t1 VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]'));
 SELECT id, v FROM t1 ORDER BY id;
 
 --echo #
@@ -67,7 +67,7 @@ SHOW TABLES LIKE 't1';
 
 --echo # The tablespace is usable after the replay
 --eval $create_t1
-INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+INSERT INTO t1 VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]'));
 SELECT id, v FROM t1 ORDER BY id;
 CHECK TABLE t1;
 
@@ -152,7 +152,7 @@ CHECK TABLE t1;
 TRUNCATE TABLE t1;
 --source ddl_log_rows.inc
 --source include/villagesql/print_segment_frees.inc
-INSERT INTO t1 VALUES (3, '[0,0,3,0]');
+INSERT INTO t1 VALUES (3, SVECTOR::from_string('[0,0,3,0]'));
 SELECT id, v FROM t1 ORDER BY id;
 CHECK TABLE t1;
 DROP TABLE t1;
@@ -163,7 +163,7 @@ DROP TABLE t1;
 --echo # segment is not freed
 --echo #
 CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4));
-INSERT INTO t2 VALUES (1, '[1,0,0,0]');
+INSERT INTO t2 VALUES (1, SVECTOR::from_string('[1,0,0,0]'));
 DROP TABLE t2;
 --source ddl_log_rows.inc
 --source include/villagesql/print_segment_frees.inc

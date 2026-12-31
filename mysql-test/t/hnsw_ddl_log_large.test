@@ -22,11 +22,15 @@
 --perl
 use strict;
 use Digest::MD5 qw(md5);
-my @rows = map {
+my %vec = map {
   my $id = $_;
   my @v = map { $_ % 1000 } unpack("n16", md5("a$id") . md5("b$id"));
-  "($id, '[" . join(",", @v, (0) x 240) . "]')";
+  ($id => "[" . join(",", @v, (0) x 240) . "]");
 } 1 .. 1000;
+my @rows = map { "($_, SVECTOR::from_string('$vec{$_}'))" } 1 .. 1000;
+open(my $qh, ">", "$ENV{MYSQLTEST_VARDIR}/tmp/ddl_log_q.inc") or die $!;
+print $qh "--let \$q = $vec{7}\n";
+close($qh);
 open(my $fh, ">", "$ENV{MYSQLTEST_VARDIR}/tmp/ddl_log_fill.inc") or die $!;
 while (my @batch = splice(@rows, 0, 100)) {
   print $fh "INSERT INTO t VALUES ", join(",", @batch), ";\n";
@@ -40,7 +44,7 @@ EOF
 --enable_query_log
 SELECT COUNT(*) FROM t;
 # A query for the vector of row 7, which must find that row
---let $q = `SELECT v FROM t WHERE id = 7`
+--source $MYSQLTEST_VARDIR/tmp/ddl_log_q.inc
 
 --echo #
 --echo # The index is large enough for the size checks to see it
@@ -49,7 +53,7 @@ SELECT COUNT(*) FROM t;
 # The baseline of the CREATE and DROP INDEX checks: the table with its index
 --let $base = `$used_query`
 --disable_query_log
---eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('$q')) LIMIT 1
 --enable_query_log
 --eval $drop_idx
 --let $without_idx = `$used_query`
@@ -78,7 +82,7 @@ while ($i) {
 --eval $create_idx
 --source ddl_log_check_not_grown.inc
 --disable_query_log
---eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('$q')) LIMIT 1
 --enable_query_log
 
 --echo #
@@ -88,7 +92,7 @@ while ($i) {
 --let $crash_stmt = $drop_idx
 --source ddl_log_crash.inc
 --disable_query_log
---eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('$q')) LIMIT 1
 --enable_query_log
 --source ddl_log_rows.inc
 --source include/villagesql/print_segment_frees.inc
@@ -137,7 +141,7 @@ ALTER TABLE t FORCE, ALGORITHM=INPLACE;
 
 SELECT COUNT(*) FROM t;
 --disable_query_log
---eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('$q')) LIMIT 1
 --enable_query_log
 --echo # The space of the failed rebuilds is reused
 ALTER TABLE t FORCE, ALGORITHM=COPY;
@@ -198,4 +202,5 @@ while ($i) {
 DROP TABLE t;
 
 --remove_file $fill
+--remove_file $MYSQLTEST_VARDIR/tmp/ddl_log_q.inc
 --source ddl_log_cleanup.inc

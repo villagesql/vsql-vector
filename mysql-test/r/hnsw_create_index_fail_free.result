@@ -1,6 +1,6 @@
 INSTALL EXTENSION vsql_vector;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,1,0,0]'), (3, '[0,0,1,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,1,0,0]')), (3, SVECTOR::from_string('[0,0,1,0]'));
 # --- Control: CREATE INDEX and DROP INDEX ---
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
 DROP INDEX idx_v ON t;
@@ -15,7 +15,7 @@ not_grown
 1
 # --- The index can still be created ---
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[1,0.5,0,0]') LIMIT 3;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[1,0.5,0,0]')) LIMIT 3;
 id
 1
 2

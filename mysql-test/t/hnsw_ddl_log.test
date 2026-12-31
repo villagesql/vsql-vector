@@ -17,10 +17,10 @@
 
 --let $create_idx = CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw)
 --let $drop_idx = ALTER TABLE t DROP INDEX idx_v
---let $search = SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3
+--let $search = SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 3
 
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,4,0]'));
 
 --echo #
 --echo # Committed CREATE INDEX and DROP INDEX leave nothing in the DDL log
@@ -115,7 +115,7 @@ SHOW CREATE TABLE t;
 --source print_free_tree_replays.inc
 
 --echo # The index can still be written
-INSERT INTO t VALUES (4, '[0.5,0,0,0]');
+INSERT INTO t VALUES (4, SVECTOR::from_string('[0.5,0,0,0]'));
 --eval $search
 DELETE FROM t WHERE id = 4;
 
@@ -226,13 +226,13 @@ SHOW TABLES LIKE 't';
 --echo # TRUNCATE TABLE with an index: the table is dropped and created again
 --echo #
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,2,0,0]')), (3, SVECTOR::from_string('[0,0,4,0]'));
 --eval $create_idx
 TRUNCATE TABLE t;
 --source ddl_log_rows.inc
 --source include/villagesql/print_segment_frees.inc
 --source print_free_tree_replays.inc
-INSERT INTO t VALUES (4, '[1,0,0,0]'), (5, '[0,3,0,0]');
+INSERT INTO t VALUES (4, SVECTOR::from_string('[1,0,0,0]')), (5, SVECTOR::from_string('[0,3,0,0]'));
 --eval $search
 
 --echo #

@@ -2,7 +2,7 @@ SET DEBUG_SYNC = 'RESET';
 INSTALL EXTENSION vsql_vector;
 CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
 CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
-INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,1,0,0]'), (3, '[0,0,1,0]');
+INSERT INTO t VALUES (1, SVECTOR::from_string('[1,0,0,0]')), (2, SVECTOR::from_string('[0,1,0,0]')), (3, SVECTOR::from_string('[0,0,1,0]'));
 # Purge earlier undo, so the debug point only sees the deletes below
 # Delete two rows while purge is stopped
 SET GLOBAL innodb_purge_stop_now = ON;
@@ -15,10 +15,10 @@ SET DEBUG_SYNC = 'now WAIT_FOR purge_clust_removed';
 SET GLOBAL debug = '-d,villagesql_purge_clust_before_free';
 # Insert the deleted primary key, and roll back
 START TRANSACTION;
-INSERT INTO t VALUES (2, '[0,0,0,5]');
+INSERT INTO t VALUES (2, SVECTOR::from_string('[0,0,0,5]'));
 ROLLBACK;
 # New rows get the freed vector slots
-INSERT INTO t VALUES (10, '[2,0,0,0]'), (11, '[3,0,0,0]');
+INSERT INTO t VALUES (10, SVECTOR::from_string('[2,0,0,0]')), (11, SVECTOR::from_string('[3,0,0,0]'));
 # Purge goes on, and processes the second delete
 SET DEBUG_SYNC = 'now SIGNAL purge_clust_continue';
 SELECT id FROM t IGNORE INDEX (idx_v) ORDER BY id;
@@ -26,7 +26,7 @@ id
 3
 10
 11
-SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 10;
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, SVECTOR::from_string('[0,0,0,0]')) LIMIT 10;
 id
 3
 10
