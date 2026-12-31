@@ -107,16 +107,26 @@ fake_mtr_start(void * /*buffer*/, uint32_t /*buffer_size*/,
 
 void fake_mtr_commit(vef_storage_mtr_ref_t /*ref*/) {}
 
+// The fake server prefix holds only the segment count, followed by the segment
+// headers. The extension must rely on the reported root info, not on the
+// layout.
+constexpr uint32_t kFakeNumSegmentsOff = VEF_STORAGE_PAGE_HEADER_SIZE;
+
+void fake_fill_root_info(uint8_t num_segments, vef_storage_root_info_t *info) {
+  info->headers_offset = 1;
+  info->reserved_size = 1 + num_segments * VEF_STORAGE_SEGMENT_HEADER_SIZE;
+  info->num_segments = num_segments;
+}
+
 int fake_segment_create(vef_storage_space_ref_t /*space_ref*/,
                         uint8_t num_segments, vef_storage_trx_ref_t /*trx_ref*/,
                         vef_storage_page_num_t *root_page_num_p,
-                        char * /*error_msg*/, uint32_t /*error_msg_len*/) {
+                        vef_storage_root_info_t *info, char * /*error_msg*/,
+                        uint32_t /*error_msg_len*/) {
   auto &fs = FakeStorage::instance();
   uint32_t root = fs.allocate();
-  // Segment headers live at the start of the root page's DATA area; the byte
-  // at Page::HEADER_SIZE is the segment count (read by
-  // Page::read_num_segments).
-  fs.page(root)[vsql::preview_storage::Page::HEADER_SIZE] = num_segments;
+  fs.page(root)[kFakeNumSegmentsOff] = num_segments;
+  fake_fill_root_info(num_segments, info);
   *root_page_num_p = root;
   return VEF_STORAGE_SUCCESS;
 }
@@ -209,6 +219,30 @@ void fake_page_write_string(vef_storage_block_ref_t block,
   std::memcpy(static_cast<unsigned char *>(block) + offset, str, len);
 }
 
+int fake_segment_root_info(vef_storage_block_ref_t block,
+                           vef_storage_root_info_t *info, char *, uint32_t) {
+  const auto *page = static_cast<const unsigned char *>(block);
+  const uint8_t num_segments = page[kFakeNumSegmentsOff];
+  if (num_segments == 0) {
+    return VEF_STORAGE_ERROR_INVALID_ARGUMENT;
+  }
+  fake_fill_root_info(num_segments, info);
+  return VEF_STORAGE_SUCCESS;
+}
+
+int fake_segment_format_secondary_root(vef_storage_block_ref_t block,
+                                       const unsigned char *segment_header,
+                                       vef_storage_mtr_ref_t,
+                                       vef_storage_root_info_t *info, char *,
+                                       uint32_t) {
+  auto *page = static_cast<unsigned char *>(block);
+  page[kFakeNumSegmentsOff] = 1;
+  std::memcpy(page + kFakeNumSegmentsOff + 1, segment_header,
+              VEF_STORAGE_SEGMENT_HEADER_SIZE);
+  fake_fill_root_info(1, info);
+  return VEF_STORAGE_SUCCESS;
+}
+
 const vef_preview_storage_t kFakeAbi = {
     /*version=*/VEF_STORAGE_SE_INTF_VERSION,
     fake_mtr_start,
@@ -222,6 +256,8 @@ const vef_preview_storage_t kFakeAbi = {
     fake_page_get_size,
     fake_page_write_integer,
     fake_page_write_string,
+    fake_segment_root_info,
+    fake_segment_format_secondary_root,
 };
 
 void install_fake_abi() { vsql::preview_storage::detail::g_abi = &kFakeAbi; }

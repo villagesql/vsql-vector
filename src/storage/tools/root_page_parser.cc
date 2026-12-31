@@ -32,6 +32,50 @@
 namespace svector {
 namespace tool {
 
+namespace {
+
+// Layout of the server owned prefix of a segment root page. It is not part of
+// the SDK contract: this tool reads raw tablespace files, so it has to mirror
+// the server (storage/innobase/villagesql/storage_abi.cc). The extension itself
+// must use Segment::RootInfo instead.
+//
+// [Page Header][version 1][flags 1][marker 8][N 1][N x Segment Header]
+constexpr size_t FIL_PAGE_TYPE_OFF = 24;
+constexpr uint16_t FIL_PAGE_TYPE_SYS = 6;
+constexpr size_t ROOT_VERSION_OFF = Page::HEADER_SIZE;
+constexpr size_t ROOT_NUM_SEGMENTS_OFF = ROOT_VERSION_OFF + 1 + 1 + 8;
+constexpr size_t ROOT_HEADERS_OFF = ROOT_NUM_SEGMENTS_OFF + 1;
+constexpr uint8_t ROOT_VERSION = 1;
+
+// Get the number of segments and the offset where extension data starts.
+bool parse_root_prefix(const std::vector<uint8_t> &page_data,
+                       uint8_t &num_segments, Page::Offset &base_off,
+                       std::string &error) {
+  if (page_data.size() < ROOT_HEADERS_OFF) {
+    error = "Page too small to contain root page header";
+    return false;
+  }
+  const uint16_t type = static_cast<uint16_t>(
+      (page_data[FIL_PAGE_TYPE_OFF] << 8) | page_data[FIL_PAGE_TYPE_OFF + 1]);
+  num_segments = page_data[ROOT_NUM_SEGMENTS_OFF];
+  if (type != FIL_PAGE_TYPE_SYS ||
+      page_data[ROOT_VERSION_OFF] != ROOT_VERSION || num_segments == 0) {
+    error = "Not a segment root page";
+    return false;
+  }
+  const size_t base =
+      ROOT_HEADERS_OFF +
+      static_cast<size_t>(VEF_STORAGE_SEGMENT_HEADER_SIZE) * num_segments;
+  if (base >= page_data.size()) {
+    error = "Page too small to contain root page header";
+    return false;
+  }
+  base_off = static_cast<Page::Offset>(base);
+  return true;
+}
+
+} // namespace
+
 uint8_t RootPageParser::read_uint8(const std::vector<uint8_t> &data,
                                    uint32_t offset) {
   return data[offset];
@@ -65,18 +109,15 @@ std::string RootPageParser::read_string(const std::vector<uint8_t> &data,
 
 bool RootPageParser::parse(const std::vector<uint8_t> &page_data,
                            RootPageInfo &info, std::string &error) {
-  constexpr uint32_t PAGE_HEADER_SIZE = PageReader::FIL_PAGE_DATA;
-
-  if (page_data.size() <= PAGE_HEADER_SIZE) {
-    error = "Page too small to contain root page header";
+  RootPage rp;
+  uint8_t num_segments = 0;
+  Page::Offset base_off = 0;
+  if (!parse_root_prefix(page_data, num_segments, base_off, error)) {
     return false;
   }
-
-  RootPage rp;
-  uint8_t num_segments = read_uint8(page_data, PAGE_HEADER_SIZE);
   // Three-stage bootstrap: each stage unlocks the next offset function.
-  // Stage 1: set N only (enables storage_metadata_len_off()).
-  rp.set_layout(num_segments, 0, 1);
+  // Stage 1: set N and base offset (enables storage_metadata_len_off()).
+  rp.set_layout(num_segments, base_off, 0, 1);
 
   // Validate page size
   if (page_data.size() <= rp.storage_metadata_len_off()) {
@@ -86,7 +127,7 @@ bool RootPageParser::parse(const std::vector<uint8_t> &page_data,
 
   // Stage 2: read metadata length (enables num_other_root_pages_off()).
   uint8_t metadata_len = read_uint8(page_data, rp.storage_metadata_len_off());
-  rp.set_layout(num_segments, metadata_len, 1);
+  rp.set_layout(num_segments, base_off, metadata_len, 1);
 
   if (page_data.size() <= rp.num_other_root_pages_off()) {
     error = "Page too small to contain root page header";
@@ -96,7 +137,7 @@ bool RootPageParser::parse(const std::vector<uint8_t> &page_data,
   // Stage 3: read K and finalize layout.
   uint8_t num_other_root_pages =
       read_uint8(page_data, rp.num_other_root_pages_off());
-  rp.set_layout(num_segments, metadata_len, num_other_root_pages);
+  rp.set_layout(num_segments, base_off, metadata_len, num_other_root_pages);
 
   if (page_data.size() < rp.free_slot_array_off()) {
     error = "Page too small to contain root page header";

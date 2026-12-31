@@ -1,0 +1,201 @@
+# DDL logging of an HNSW index and an SVECTOR column that span many pages.
+#
+# hnsw_ddl_log and vector_ddl_log use a few rows. Here the segments span many
+# extents, so freeing them takes many mini-transactions. The crashes happen after
+# an index is fully built and before the statement commits, and the number of
+# used extents shows that the space is really given back: it must not grow when
+# the same statement runs again after the recovery.
+#
+# CHECK TABLE is not run while the table has an HNSW index: the server does not
+# support it on a custom index and marks the index as corrupted.
+
+--source ddl_log_init.inc
+
+--let $create_idx = CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96)
+--let $drop_idx = ALTER TABLE t DROP INDEX idx_v
+--let $create_t = CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(256)) TABLESPACE ts1
+--let $used_query = SELECT TOTAL_EXTENTS - FREE_EXTENTS FROM information_schema.files WHERE TABLESPACE_NAME = 'ts1'
+
+# Write the INSERT statements that fill t: 1000 rows with 16 values that differ
+# per row, padded with zeros. --source $fill runs them.
+--let $fill = $MYSQLTEST_VARDIR/tmp/ddl_log_fill.inc
+--perl
+use strict;
+use Digest::MD5 qw(md5);
+my @rows = map {
+  my $id = $_;
+  my @v = map { $_ % 1000 } unpack("n16", md5("a$id") . md5("b$id"));
+  "($id, '[" . join(",", @v, (0) x 240) . "]')";
+} 1 .. 1000;
+open(my $fh, ">", "$ENV{MYSQLTEST_VARDIR}/tmp/ddl_log_fill.inc") or die $!;
+while (my @batch = splice(@rows, 0, 100)) {
+  print $fh "INSERT INTO t VALUES ", join(",", @batch), ";\n";
+}
+close($fh);
+EOF
+
+--eval $create_t
+--disable_query_log
+--source $fill
+--enable_query_log
+SELECT COUNT(*) FROM t;
+# A query for the vector of row 7, which must find that row
+--let $q = `SELECT v FROM t WHERE id = 7`
+
+--echo #
+--echo # The index is large enough for the size checks to see it
+--echo #
+--eval $create_idx
+# The baseline of the CREATE and DROP INDEX checks: the table with its index
+--let $base = `$used_query`
+--disable_query_log
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--enable_query_log
+--eval $drop_idx
+--let $without_idx = `$used_query`
+--disable_query_log
+--eval SELECT $base - $without_idx >= 2 AS index_is_large
+--enable_query_log
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash after CREATE INDEX built the index, before it commits: the
+--echo # segments and the B-tree are freed by the replay
+--echo #
+--let $crash_stmt = $create_idx
+--let $crash_point = ib_commit_inplace_crash_1
+--let $i = 2
+while ($i) {
+  --source ddl_log_crash.inc
+  SHOW CREATE TABLE t;
+  --source ddl_log_rows.inc
+  --source include/villagesql/print_segment_frees.inc
+  --source print_free_tree_replays.inc
+  --dec $i
+}
+--echo # The space of the failed builds is reused
+--eval $create_idx
+--source ddl_log_check_not_grown.inc
+--disable_query_log
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--enable_query_log
+
+--echo #
+--echo # Crash during DROP INDEX of a large index, before it commits
+--echo #
+--let $crash_point = ib_commit_inplace_crash_1
+--let $crash_stmt = $drop_idx
+--source ddl_log_crash.inc
+--disable_query_log
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--enable_query_log
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo #
+--echo # Crash after DROP INDEX of a large index committed, before the post DDL
+--echo # step
+--echo #
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--echo # The space of the dropped index is reused
+--eval $create_idx
+--source ddl_log_check_not_grown.inc
+
+--echo #
+--echo # Crash after a rebuild filled the new table, before it commits. A committed
+--echo # rebuild first makes room for two copies of the table.
+--echo #
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+ALTER TABLE t FORCE, ALGORITHM=INPLACE;
+--let $base = `$used_query`
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--enable_result_log
+
+--echo # ALGORITHM=INPLACE
+--let $crash_point = innodb_alter_commit_crash_before_commit
+--let $crash_stmt = ALTER TABLE t FORCE, ALGORITHM=INPLACE
+--source ddl_log_crash.inc
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+--echo # ALGORITHM=COPY
+--let $crash_point = crash_copy_before_commit
+--let $crash_stmt = ALTER TABLE t FORCE, ALGORITHM=COPY
+--source ddl_log_crash.inc
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+
+SELECT COUNT(*) FROM t;
+--disable_query_log
+--eval SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '$q') LIMIT 1
+--enable_query_log
+--echo # The space of the failed rebuilds is reused
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+--source ddl_log_check_not_grown.inc
+
+--echo #
+--echo # Crash after DROP TABLE of a large table committed, before the post DDL
+--echo # step
+--echo #
+--let $base = `$used_query`
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--enable_result_log
+--let $crash_point = ddl_log_before_post_ddl
+--let $crash_stmt = DROP TABLE t
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't';
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--echo # The space of the dropped table is reused
+--eval $create_t
+--disable_query_log
+--source $fill
+--enable_query_log
+--eval $create_idx
+--source ddl_log_check_not_grown.inc
+DROP TABLE t;
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--source print_free_tree_replays.inc
+--enable_result_log
+
+--echo #
+--echo # DROP INDEX in a file-per-table tablespace frees the segments, as the
+--echo # tablespace stays
+--echo #
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(256));
+--disable_query_log
+--source $fill
+--enable_query_log
+--eval $create_idx
+--eval $drop_idx
+--let $used_query = SELECT TOTAL_EXTENTS - FREE_EXTENTS FROM information_schema.files WHERE TABLESPACE_NAME = 'test/t'
+--let $base = `$used_query`
+--source include/villagesql/print_segment_frees.inc
+--let $i = 2
+--disable_query_log
+while ($i) {
+  --eval $create_idx
+  --eval $drop_idx
+  --dec $i
+}
+--enable_query_log
+--source include/villagesql/print_segment_frees.inc
+--source ddl_log_check_not_grown.inc
+DROP TABLE t;
+
+--remove_file $fill
+--source ddl_log_cleanup.inc

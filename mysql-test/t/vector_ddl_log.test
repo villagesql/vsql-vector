@@ -1,0 +1,171 @@
+# DDL logging of the column store of an SVECTOR column.
+#
+# An SVECTOR column creates a segment through the storage API when its table is
+# created, and drops it when the table is dropped. Both are DDL logged. The
+# tables here live in a general tablespace unless noted, as the segments of a
+# file-per-table tablespace are not freed on DROP TABLE.
+#
+# With innodb_print_ddl_logs the server logs each time it has freed segments.
+# The test prints those frees after each step.
+#
+# The server test this mirrors is storage_segment_ddl_log.
+
+--source ddl_log_init.inc
+
+--let $create_t1 = CREATE TABLE t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1
+--let $create_t2 = CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1
+
+--echo #
+--echo # Committed create and drop leave nothing in the DDL log
+--echo #
+--eval $create_t1
+INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+SELECT id, v FROM t1 ORDER BY id;
+--source ddl_log_rows.inc
+DROP TABLE t1;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # Crash during CREATE TABLE after the segment was logged: the table is
+--echo # rolled back and the segment is freed by the replay.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_log_1
+--let $crash_stmt = $create_t1
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't1';
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo # The tablespace is usable and the table can be created again
+--eval $create_t1
+INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+SELECT id, v FROM t1 ORDER BY id;
+
+--echo #
+--echo # Crash during DROP TABLE before it commits: the drop is rolled back, the
+--echo # segment is not freed and the data is intact.
+--echo #
+--let $crash_point = ddl_log_crash_before_drop_log_1
+--let $crash_stmt = DROP TABLE t1
+--source ddl_log_crash.inc
+SELECT id, v FROM t1 ORDER BY id;
+CHECK TABLE t1;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # Crash after DROP TABLE committed, before the post DDL step: the segment
+--echo # is freed by the replay at startup.
+--echo #
+--let $crash_point = ddl_log_before_post_ddl
+--let $crash_stmt = DROP TABLE t1
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't1';
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo # The tablespace is usable after the replay
+--eval $create_t1
+INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+SELECT id, v FROM t1 ORDER BY id;
+CHECK TABLE t1;
+
+--echo #
+--echo # Crash during CREATE TABLE before the log is written. Nothing refers to
+--echo # the segment, so it stays allocated.
+--echo #
+--let $crash_point = ddl_log_crash_before_free_segments_log_1
+--let $crash_stmt = $create_t2
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't2';
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # Crash during CREATE TABLE after the log record was deleted by the
+--echo # uncommitted transaction: the delete is rolled back and the replay frees
+--echo # the segment.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_delete_1
+--let $crash_stmt = $create_t2
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't2';
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # Crash after the replay freed the segment, before the log record is
+--echo # deleted: the record is replayed again at startup.
+--echo #
+--eval $create_t2
+--let $crash_point = ddl_log_crash_after_free_segments_replay_1
+--let $crash_stmt = DROP TABLE t2
+--source ddl_log_crash.inc
+SHOW TABLES LIKE 't2';
+--source ddl_log_rows.inc
+# The free is not flushed before the crash, so the second replay may or may not
+# free the segment again. Only reset the count.
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--enable_result_log
+
+--echo #
+--echo # ADD and DROP INDEX leave the column store in place
+--echo #
+ALTER TABLE t1 ADD INDEX k (id);
+ALTER TABLE t1 DROP INDEX k;
+SELECT id, v FROM t1 ORDER BY id;
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # A COPY rebuild frees the segment of the old table
+--echo #
+ALTER TABLE t1 FORCE, ALGORITHM=COPY;
+SELECT id, v FROM t1 ORDER BY id;
+CHECK TABLE t1;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # An INPLACE rebuild
+--echo #
+ALTER TABLE t1 FORCE, ALGORITHM=INPLACE;
+SELECT id, v FROM t1 ORDER BY id;
+CHECK TABLE t1;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # Crash during a COPY rebuild after the new segment was logged: the old
+--echo # table is intact and the new segment is freed by the replay.
+--echo #
+--let $crash_point = ddl_log_crash_after_free_segments_log_1
+--let $crash_stmt = ALTER TABLE t1 FORCE, ALGORITHM=COPY
+--source ddl_log_crash.inc
+SELECT id, v FROM t1 ORDER BY id;
+CHECK TABLE t1;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # TRUNCATE TABLE drops the table and creates it again
+--echo #
+TRUNCATE TABLE t1;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+INSERT INTO t1 VALUES (3, '[0,0,3,0]');
+SELECT id, v FROM t1 ORDER BY id;
+CHECK TABLE t1;
+DROP TABLE t1;
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # DROP TABLE in a file-per-table tablespace removes the tablespace, so the
+--echo # segment is not freed
+--echo #
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t2 VALUES (1, '[1,0,0,0]');
+DROP TABLE t2;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--source ddl_log_cleanup.inc

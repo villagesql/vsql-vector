@@ -24,6 +24,7 @@
 #ifndef VILLAGESQL_EXAMPLES_VSQL_SVECTOR_SRC_ROOT_PAGE_H
 #define VILLAGESQL_EXAMPLES_VSQL_SVECTOR_SRC_ROOT_PAGE_H
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -70,8 +71,13 @@ struct RootPage {
 
 public:
   // Root Page format - Version-1
-  // [Page Header] [N] [Segment Header] [Version] [Type]
-  // |-----38-----|-1-|-----N x 10-----|----1----|--1--|
+  // [Page Header] [Server prefix] [Version] [Type]
+  // |-----38-----|-------P-------|----1----|--1--|
+  //
+  // The server prefix (segment headers, ...) follows the page header. It is
+  // owned by the server and its size P is not known to the extension. The
+  // server reports, per page, the base offset (see Segment::RootInfo) at
+  // which the extension visible area starts, i.e. at [Version].
   //
   // [Metadata Len(M)] [Storage Metadata]
   // |--------1-------|--------M---------|
@@ -94,8 +100,15 @@ public:
   // Default segment used to allocate data pages for this root page.
   static constexpr uint8_t DEFAULT_SEGMENT_IDX = 0;
 
-  // Fixed-size field lengths. All offsets are dynamic based on number of
-  // segments (N) and Number of other root pages(K).
+  // m_base_off value before the root page exists. Offsets must not be used.
+  static constexpr Page::Offset BASE_OFF_UNSET = 0;
+
+  // Upper bound for the free slot array size.
+  static constexpr uint16_t MAX_FREE_SLOTS_CAP = 2048;
+
+  // Fixed-size field lengths. All offsets are dynamic based on the base offset
+  // reported by the server (m_base_off), the metadata length (M) and the
+  // number of other root pages (K).
   static constexpr Page::Offset VERSION_LEN = 1;
   static constexpr Page::Offset PAGE_TYPE_LEN = 1;
   static constexpr Page::Offset STORAGE_METADATA_LEN_SIZE = 1;
@@ -111,9 +124,11 @@ public:
   // Each free slot holds the free (partially full) page reference.
   static constexpr Page::Offset FREE_SLOT_LEN = 4;
 
+  // Start of the extension visible area, as reported by the server for this
+  // page (see Segment::RootInfo). Everything before it is server owned.
   inline Page::Offset version_off() const {
-    return Page::HEADER_SIZE + Segment::NUM_SEGMENTS_SIZE +
-           static_cast<Page::Offset>(Segment::HEADER_SIZE) * m_num_segments;
+    assert(m_base_off != BASE_OFF_UNSET);
+    return m_base_off;
   }
   inline Page::Offset page_type_off() const {
     return version_off() + VERSION_LEN;
@@ -163,15 +178,16 @@ public:
   // NULL reference for free page list. Use same value as Page::INVALID_REF.
   static constexpr uint32_t NULL_FREE_PAGE_REF = Page::INVALID_REF;
 
-  // Set N, M, and K without full initialization. Used during load() to
-  // bootstrap offset functions before col_len is known. Must be followed by
-  // init(). Call in three stages during load:
-  //   1. set_layout(N, 0, 1)  — enables storage_metadata_len_off()
-  //   2. set_layout(N, M, 1)  — enables num_other_root_pages_off()
-  //   3. set_layout(N, M, K)  — final layout
-  void set_layout(uint8_t num_segments, uint8_t storage_metadata_len,
-                  uint8_t num_other_root_pages) {
+  // Set N, the base offset, M, and K without full initialization. Used during
+  // load() to bootstrap offset functions before col_len is known. Must be
+  // followed by init(). Call in three stages during load:
+  //   1. set_layout(N, base, 0, 1)  — enables storage_metadata_len_off()
+  //   2. set_layout(N, base, M, 1)  — enables num_other_root_pages_off()
+  //   3. set_layout(N, base, M, K)  — all offsets usable
+  void set_layout(uint8_t num_segments, Page::Offset base_off,
+                  uint8_t storage_metadata_len, uint8_t num_other_root_pages) {
     m_num_segments = num_segments;
+    m_base_off = base_off;
     m_storage_metadata_len = storage_metadata_len;
     m_num_other_root_pages = num_other_root_pages;
   }
@@ -179,11 +195,17 @@ public:
   // Initialize root page parameters. num_segments (N), num_root_pages, and
   // storage_metadata_len are fixed at creation time and must not change.
   void init(Space::Ref space_ref, uint16_t col_len, uint8_t num_segments,
-            uint8_t num_root_pages, uint8_t storage_metadata_len);
+            uint8_t num_root_pages, uint8_t storage_metadata_len,
+            Page::Offset base_off);
 
-  // Format root page.
+  // Set the base offset of a freshly allocated root page and derive the
+  // layout dependent limits.
+  void finalize_layout(Space::Ref space_ref, Page::Offset base_off);
+
+  // Format root page. root_info is the one returned when the segment or the
+  // secondary root page was allocated.
   bool format(Page &root_page, MtrCtx::Ref mtr, uint8_t format_version,
-              std::string_view metadata);
+              std::string_view metadata, const Segment::RootInfo &root_info);
 
   // Read the storage metadata from a formatted root page.
   std::string read_metadata(const Page &root_page) const;
@@ -269,15 +291,17 @@ private:
   static bool get_cached_slot_number(Space::Ref space_ref, Page::Ref page_ref,
                                      uint16_t max_slots, uint16_t &slot_number);
 
-  // Set by init() and fixed for the lifetime of this RootPage. Must be
-  // initialized before any offset function is called.
+  // Set by init() (or finalize_layout() for the base offset of a store whose
+  // root page is allocated later) and fixed for the lifetime of this RootPage.
+  // Must be initialized before any offset function is called.
   uint8_t m_num_segments = 0;
+  Page::Offset m_base_off = BASE_OFF_UNSET;
   uint8_t m_num_other_root_pages = 0;
   uint8_t m_storage_metadata_len = 0;
 
   // Maximum number of free slots for concurrent insert. Might need to reduce
   // based on page size.
-  uint16_t m_max_free_slots = 2048;
+  uint16_t m_max_free_slots = MAX_FREE_SLOTS_CAP;
 
   // Initialized by init() and not changed later.
   uint16_t m_column_size = 0;

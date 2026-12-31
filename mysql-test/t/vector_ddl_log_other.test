@@ -1,0 +1,234 @@
+# DDL logging of an SVECTOR column and an HNSW index in the cases that
+# vector_ddl_log and hnsw_ddl_log do not cover: a failure to write the DDL log,
+# RENAME TABLE, OPTIMIZE TABLE, DROP DATABASE, column changes and DISCARD
+# TABLESPACE.
+#
+# Partitioned tables are left out, as the column store does not support them.
+#
+# CHECK TABLE is run only while the table has no HNSW index: the server does not
+# support it on a custom index and marks the index as corrupted.
+
+--source ddl_log_init.inc
+
+--disable_query_log
+call mtr.add_suppression("Couldn't insert entry in ddl log for ddl");
+call mtr.add_suppression("Couldn't write DDL LOG for");
+--enable_query_log
+
+--let $create_idx = CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw)
+--let $search = SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3
+--let $create_t = CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1
+--let $insert_t = INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]')
+--let $size_query = SELECT FILE_SIZE FROM information_schema.innodb_tablespaces WHERE NAME = 'ts1'
+--let $rounds = 100
+
+--eval $create_t
+--eval $insert_t
+
+--echo #
+--echo # A failure to write the DDL log fails the statement and leaves the table as
+--echo # it was
+--echo #
+SET SESSION debug = '+d,ddl_log_return_error_from_insert';
+--error ER_VILLAGESQL_GENERIC_ERROR
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+--error ER_VILLAGESQL_GENERIC_ERROR
+--eval $create_idx
+--error ER_VILLAGESQL_GENERIC_ERROR
+ALTER TABLE t ADD COLUMN c INT, ALGORITHM=COPY;
+--error ER_VILLAGESQL_GENERIC_ERROR
+ALTER TABLE t FORCE, ALGORITHM=INPLACE;
+--error ER_ERROR_ON_RENAME
+RENAME TABLE t TO t2;
+--error ER_GET_ERRNO
+TRUNCATE TABLE t;
+--error ER_ENGINE_CANT_DROP_TABLE
+DROP TABLE t;
+SET SESSION debug = '-d,ddl_log_return_error_from_insert';
+SHOW TABLES;
+SELECT id, v FROM t ORDER BY id;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+
+--echo # Failing again and again does not grow the tablespace: the segment that
+--echo # could not be logged is freed
+SET SESSION debug = '+d,ddl_log_return_error_from_insert';
+--error ER_VILLAGESQL_GENERIC_ERROR
+--eval $create_idx
+--let $base = `$size_query`
+--let $i = $rounds
+--disable_query_log
+--disable_result_log
+while ($i) {
+  --error ER_VILLAGESQL_GENERIC_ERROR
+  --eval $create_idx
+  --error ER_VILLAGESQL_GENERIC_ERROR
+  CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+  --dec $i
+}
+--enable_result_log
+--enable_query_log
+SET SESSION debug = '-d,ddl_log_return_error_from_insert';
+--let $size = `$size_query`
+--disable_query_log
+--eval SELECT ($size - $base) DIV 16384 < 32 AS not_grown
+--enable_query_log
+
+# DROP INDEX is not run with the injected failure: InnoDB asserts in debug builds
+# if it cannot log the drop of a B-tree.
+--echo # The same for DROP TABLE with an index, which stays usable
+--eval $create_idx
+SET SESSION debug = '+d,ddl_log_return_error_from_insert';
+--error ER_ENGINE_CANT_DROP_TABLE
+DROP TABLE t;
+SET SESSION debug = '-d,ddl_log_return_error_from_insert';
+--eval $search
+--source ddl_log_rows.inc
+# Only reset the count of frees
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--enable_result_log
+
+--echo #
+--echo # OPTIMIZE TABLE rebuilds the table and frees the old segments
+--echo #
+OPTIMIZE TABLE t;
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo # Crash during OPTIMIZE TABLE after the new index segments were logged
+--let $crash_point = ddl_log_crash_after_free_segments_log_2
+--let $crash_stmt = OPTIMIZE TABLE t
+--source ddl_log_crash.inc
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo # Crash after OPTIMIZE TABLE committed, before the post DDL step
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+--eval $search
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+DROP TABLE t;
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--enable_result_log
+
+--echo #
+--echo # RENAME TABLE in a file-per-table tablespace renames the tablespace file
+--echo #
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+--eval $insert_t
+--eval $create_idx
+
+--echo # Crash before the rename of the tablespace is logged
+--let $crash_point = ddl_log_crash_before_rename_space_log_1
+--let $crash_stmt = RENAME TABLE t TO t2
+--source ddl_log_crash.inc
+SHOW TABLES;
+--eval $search
+--source ddl_log_rows.inc
+
+--echo # Crash after it is logged: the rename is rolled back
+--let $crash_point = ddl_log_crash_after_rename_space_log_1
+--source ddl_log_crash.inc
+SHOW TABLES;
+--eval $search
+--source ddl_log_rows.inc
+
+--echo # Crash after the rename committed, before the post DDL step
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+SHOW TABLES;
+SELECT id FROM t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+--source ddl_log_rows.inc
+DROP TABLE t2;
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # DROP DATABASE drops all of its tables
+--echo #
+CREATE DATABASE db1;
+CREATE TABLE db1.t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+CREATE TABLE db1.t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO db1.t1 VALUES (1, '[1,0,0,0]');
+INSERT INTO db1.t2 VALUES (2, '[0,2,0,0]');
+CREATE INDEX idx_v ON db1.t2 (v) USING EXTENDED(vsql_vector.hnsw);
+
+--echo # Crash before DROP DATABASE commits: both tables are intact
+--let $crash_point = ddl_log_crash_before_drop_log_1
+--let $crash_stmt = DROP DATABASE db1
+--source ddl_log_crash.inc
+SELECT id, v FROM db1.t1;
+SELECT id FROM db1.t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo # Crash after it commits: the segments of both tables are freed
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+SHOW DATABASES LIKE 'db1';
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo #
+--echo # Adding and dropping columns
+--echo #
+--eval $create_t
+--eval $insert_t
+
+--echo # Crash while adding an SVECTOR column, after the first segment was logged
+--let $crash_point = ddl_log_crash_after_free_segments_log_1
+--let $crash_stmt = ALTER TABLE t ADD COLUMN w SVECTOR(4), ALGORITHM=INPLACE
+--source ddl_log_crash.inc
+SHOW CREATE TABLE t;
+SELECT id, v FROM t ORDER BY id;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--echo # The column can be added afterwards
+ALTER TABLE t ADD COLUMN w SVECTOR(4), ALGORITHM=INPLACE;
+UPDATE t SET w = v;
+SELECT id, v, w FROM t ORDER BY id;
+--source include/villagesql/print_segment_frees.inc
+
+--echo # Crash before dropping it commits: the column is still there
+--let $crash_point = ddl_log_crash_before_drop_log_1
+--let $crash_stmt = ALTER TABLE t DROP COLUMN w, ALGORITHM=INPLACE
+--source ddl_log_crash.inc
+SELECT id, v, w FROM t ORDER BY id;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+# The frees depend on the new segments the rebuild had logged
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--enable_result_log
+
+--echo # Crash after dropping it commits: the old segments are freed
+--let $crash_point = ddl_log_before_post_ddl
+--source ddl_log_crash.inc
+SELECT * FROM t ORDER BY id;
+CHECK TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+DROP TABLE t;
+--disable_result_log
+--source include/villagesql/print_segment_frees.inc
+--enable_result_log
+
+--echo #
+--echo # DROP TABLE after DISCARD TABLESPACE has no segments to free
+--echo #
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+--eval $insert_t
+--eval $create_idx
+ALTER TABLE t DISCARD TABLESPACE;
+--source include/villagesql/print_segment_frees.inc
+DROP TABLE t;
+--source ddl_log_rows.inc
+--source include/villagesql/print_segment_frees.inc
+
+--source ddl_log_cleanup.inc

@@ -1,0 +1,328 @@
+# restart
+INSTALL EXTENSION vsql_vector;
+CREATE TABLESPACE ts1 ADD DATAFILE 'ts1.ibd';
+SET GLOBAL innodb_print_ddl_logs = ON;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+#
+# A failure to write the DDL log fails the statement and leaves the table as
+# it was
+#
+SET SESSION debug = '+d,ddl_log_return_error_from_insert';
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+ERROR HY000: Error creating custom column store: SVECTOR: create: failed to create segment: Failed to write DDL log
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: Error creating custom index storage: SVECTOR: create: failed to create segment: Failed to write DDL log
+ALTER TABLE t ADD COLUMN c INT, ALGORITHM=COPY;
+ERROR HY000: Error creating custom column store: SVECTOR: create: failed to create segment: Failed to write DDL log
+ALTER TABLE t FORCE, ALGORITHM=INPLACE;
+ERROR HY000: Error creating custom column store: SVECTOR: create: failed to create segment: Failed to write DDL log
+RENAME TABLE t TO t2;
+ERROR HY000: Error on rename of './test/t' to './test/t2' (errno: 168 - Unknown (generic) error from engine)
+TRUNCATE TABLE t;
+ERROR HY000: Got error 168 - 'Unknown (generic) error from engine' from storage engine
+DROP TABLE t;
+ERROR HY000: Storage engine can't drop table 'test.t'
+SET SESSION debug = '-d,ddl_log_return_error_from_insert';
+SHOW TABLES;
+Tables_in_test
+t
+SELECT id, v FROM t ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+3	[0,0,4,0]
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+# Failing again and again does not grow the tablespace: the segment that
+# could not be logged is freed
+SET SESSION debug = '+d,ddl_log_return_error_from_insert';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ERROR HY000: Error creating custom index storage: SVECTOR: create: failed to create segment: Failed to write DDL log
+SET SESSION debug = '-d,ddl_log_return_error_from_insert';
+not_grown
+1
+# The same for DROP TABLE with an index, which stays usable
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SET SESSION debug = '+d,ddl_log_return_error_from_insert';
+DROP TABLE t;
+ERROR HY000: Storage engine can't drop table 'test.t'
+SET SESSION debug = '-d,ddl_log_return_error_from_insert';
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+#
+# OPTIMIZE TABLE rebuilds the table and frees the old segments
+#
+OPTIMIZE TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	optimize	note	Table does not support optimize, doing recreate + analyze instead
+test.t	optimize	status	OK
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+# Crash during OPTIMIZE TABLE after the new index segments were logged
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_2';
+OPTIMIZE TABLE t;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 2 segments
+  freed 1 segments
+# Crash after OPTIMIZE TABLE committed, before the post DDL step
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+OPTIMIZE TABLE t;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+DROP TABLE t;
+#
+# RENAME TABLE in a file-per-table tablespace renames the tablespace file
+#
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+# Crash before the rename of the tablespace is logged
+SET SESSION debug = '+d,ddl_log_crash_before_rename_space_log_1';
+RENAME TABLE t TO t2;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES;
+Tables_in_test
+t
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+# Crash after it is logged: the rename is rolled back
+SET SESSION debug = '+d,ddl_log_crash_after_rename_space_log_1';
+RENAME TABLE t TO t2;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES;
+Tables_in_test
+t
+SELECT id FROM t FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+# Crash after the rename committed, before the post DDL step
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+RENAME TABLE t TO t2;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES;
+Tables_in_test
+t2
+SELECT id FROM t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+1
+2
+3
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+DROP TABLE t2;
+Segment frees: 0
+#
+# DROP DATABASE drops all of its tables
+#
+CREATE DATABASE db1;
+CREATE TABLE db1.t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+CREATE TABLE db1.t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO db1.t1 VALUES (1, '[1,0,0,0]');
+INSERT INTO db1.t2 VALUES (2, '[0,2,0,0]');
+CREATE INDEX idx_v ON db1.t2 (v) USING EXTENDED(vsql_vector.hnsw);
+# Crash before DROP DATABASE commits: both tables are intact
+SET SESSION debug = '+d,ddl_log_crash_before_drop_log_1';
+DROP DATABASE db1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT id, v FROM db1.t1;
+id	v
+1	[1,0,0,0]
+SELECT id FROM db1.t2 FORCE INDEX (idx_v) ORDER BY vsql_vector.l2_distance(v, '[0,0,0,0]') LIMIT 3;
+id
+2
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+# Crash after it commits: the segments of both tables are freed
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+DROP DATABASE db1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW DATABASES LIKE 'db1';
+Database (db1)
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 3
+  freed 1 segments
+  freed 2 segments
+  freed 1 segments
+#
+# Adding and dropping columns
+#
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+# Crash while adding an SVECTOR column, after the first segment was logged
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_1';
+ALTER TABLE t ADD COLUMN w SVECTOR(4), ALGORITHM=INPLACE;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(4) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SELECT id, v FROM t ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+3	[0,0,4,0]
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+# The column can be added afterwards
+ALTER TABLE t ADD COLUMN w SVECTOR(4), ALGORITHM=INPLACE;
+UPDATE t SET w = v;
+SELECT id, v, w FROM t ORDER BY id;
+id	v	w
+1	[1,0,0,0]	[1,0,0,0]
+2	[0,2,0,0]	[0,2,0,0]
+3	[0,0,4,0]	[0,0,4,0]
+Segment frees: 1
+  freed 1 segments
+# Crash before dropping it commits: the column is still there
+SET SESSION debug = '+d,ddl_log_crash_before_drop_log_1';
+ALTER TABLE t DROP COLUMN w, ALGORITHM=INPLACE;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT id, v, w FROM t ORDER BY id;
+id	v	w
+1	[1,0,0,0]	[1,0,0,0]
+2	[0,2,0,0]	[0,2,0,0]
+3	[0,0,4,0]	[0,0,4,0]
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+# Crash after dropping it commits: the old segments are freed
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+ALTER TABLE t DROP COLUMN w, ALGORITHM=INPLACE;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT * FROM t ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+3	[0,0,4,0]
+CHECK TABLE t;
+Table	Op	Msg_type	Msg_text
+test.t	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 1 segments
+DROP TABLE t;
+#
+# DROP TABLE after DISCARD TABLESPACE has no segments to free
+#
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]'), (3, '[0,0,4,0]');
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+ALTER TABLE t DISCARD TABLESPACE;
+Segment frees: 0
+DROP TABLE t;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+# Cleanup
+SET GLOBAL innodb_print_ddl_logs = OFF;
+DROP TABLESPACE ts1;
+UNINSTALL EXTENSION vsql_vector;

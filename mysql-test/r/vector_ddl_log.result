@@ -1,0 +1,244 @@
+# restart
+INSTALL EXTENSION vsql_vector;
+CREATE TABLESPACE ts1 ADD DATAFILE 'ts1.ibd';
+SET GLOBAL innodb_print_ddl_logs = ON;
+#
+# Committed create and drop leave nothing in the DDL log
+#
+CREATE TABLE t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+DROP TABLE t1;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+#
+# Crash during CREATE TABLE after the segment was logged: the table is
+# rolled back and the segment is freed by the replay.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_1';
+CREATE TABLE t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't1';
+Tables_in_test (t1)
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+# The tablespace is usable and the table can be created again
+CREATE TABLE t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+#
+# Crash during DROP TABLE before it commits: the drop is rolled back, the
+# segment is not freed and the data is intact.
+#
+SET SESSION debug = '+d,ddl_log_crash_before_drop_log_1';
+DROP TABLE t1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+CHECK TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+#
+# Crash after DROP TABLE committed, before the post DDL step: the segment
+# is freed by the replay at startup.
+#
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+DROP TABLE t1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't1';
+Tables_in_test (t1)
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+# The tablespace is usable after the replay
+CREATE TABLE t1 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+INSERT INTO t1 VALUES (1, '[1,0,0,0]'), (2, '[0,2,0,0]');
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+CHECK TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	check	status	OK
+#
+# Crash during CREATE TABLE before the log is written. Nothing refers to
+# the segment, so it stays allocated.
+#
+SET SESSION debug = '+d,ddl_log_crash_before_free_segments_log_1';
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't2';
+Tables_in_test (t2)
+Segment frees: 0
+#
+# Crash during CREATE TABLE after the log record was deleted by the
+# uncommitted transaction: the delete is rolled back and the replay frees
+# the segment.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_delete_1';
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't2';
+Tables_in_test (t2)
+Segment frees: 1
+  freed 1 segments
+#
+# Crash after the replay freed the segment, before the log record is
+# deleted: the record is replayed again at startup.
+#
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4)) TABLESPACE ts1;
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_replay_1';
+DROP TABLE t2;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't2';
+Tables_in_test (t2)
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+#
+# ADD and DROP INDEX leave the column store in place
+#
+ALTER TABLE t1 ADD INDEX k (id);
+ALTER TABLE t1 DROP INDEX k;
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+Segment frees: 0
+#
+# A COPY rebuild frees the segment of the old table
+#
+ALTER TABLE t1 FORCE, ALGORITHM=COPY;
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+CHECK TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+#
+# An INPLACE rebuild
+#
+ALTER TABLE t1 FORCE, ALGORITHM=INPLACE;
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+CHECK TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+#
+# Crash during a COPY rebuild after the new segment was logged: the old
+# table is intact and the new segment is freed by the replay.
+#
+SET SESSION debug = '+d,ddl_log_crash_after_free_segments_log_1';
+ALTER TABLE t1 FORCE, ALGORITHM=COPY;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+1	[1,0,0,0]
+2	[0,2,0,0]
+CHECK TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	check	status	OK
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+#
+# TRUNCATE TABLE drops the table and creates it again
+#
+TRUNCATE TABLE t1;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 1 segments
+INSERT INTO t1 VALUES (3, '[0,0,3,0]');
+SELECT id, v FROM t1 ORDER BY id;
+id	v
+3	[0,0,3,0]
+CHECK TABLE t1;
+Table	Op	Msg_type	Msg_text
+test.t1	check	status	OK
+DROP TABLE t1;
+Segment frees: 1
+  freed 1 segments
+#
+# DROP TABLE in a file-per-table tablespace removes the tablespace, so the
+# segment is not freed
+#
+CREATE TABLE t2 (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t2 VALUES (1, '[1,0,0,0]');
+DROP TABLE t2;
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+# Cleanup
+SET GLOBAL innodb_print_ddl_logs = OFF;
+DROP TABLESPACE ts1;
+UNINSTALL EXTENSION vsql_vector;

@@ -136,7 +136,7 @@ struct ColumnStore {
 
   void init(Space::Ref space_ref, Page::Ref root_page_ref, uint16_t col_len,
             uint8_t num_segments, uint8_t num_root_pages,
-            std::string_view metadata);
+            std::string_view metadata, Page::Offset base_off);
 
   bool initialized() const { return (m_root_page_ref != Page::INVALID_REF); }
 

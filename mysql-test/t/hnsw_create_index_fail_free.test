@@ -1,0 +1,64 @@
+# A CREATE INDEX with an HNSW index that fails must free the segments the index
+# created. The server frees them by DDL log replay, which finds the segments by
+# the marker it keeps on the root page after the segment headers. The table's
+# tablespace must not grow when the same CREATE INDEX fails again and again.
+#
+# The control part creates and drops the index, which must not grow the
+# tablespace either. A few pages of growth are allowed for allocations that are
+# not freed back to the file, such as a new extent descriptor.
+
+--source include/have_debug.inc
+
+INSTALL EXTENSION vsql_vector;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(4));
+INSERT INTO t VALUES (1, '[1,0,0,0]'), (2, '[0,1,0,0]'), (3, '[0,0,1,0]');
+
+--let $size_query = SELECT FILE_SIZE FROM information_schema.innodb_tablespaces WHERE NAME = 'test/t'
+--let $rounds = 100
+
+--echo # --- Control: CREATE INDEX and DROP INDEX ---
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+DROP INDEX idx_v ON t;
+--let $base = `$size_query`
+--let $i = $rounds
+--disable_query_log
+--disable_result_log
+while ($i) {
+  CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+  DROP INDEX idx_v ON t;
+  --dec $i
+}
+--enable_result_log
+--enable_query_log
+--let $size = `$size_query`
+--disable_query_log
+--eval SELECT ($size - $base) DIV 16384 < 32 AS not_grown
+--enable_query_log
+
+--echo # --- CREATE INDEX that fails on the third row ---
+SET SESSION debug = '+d,custom_index_build_insert_fail';
+--error ER_VILLAGESQL_GENERIC_ERROR
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+--let $base = `$size_query`
+--let $i = $rounds
+--disable_query_log
+--disable_result_log
+while ($i) {
+  --error ER_VILLAGESQL_GENERIC_ERROR
+  CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+  --dec $i
+}
+--enable_result_log
+--enable_query_log
+SET SESSION debug = '-d,custom_index_build_insert_fail';
+--let $size = `$size_query`
+--disable_query_log
+--eval SELECT ($size - $base) DIV 16384 < 32 AS not_grown
+--enable_query_log
+
+--echo # --- The index can still be created ---
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw);
+SELECT id FROM t ORDER BY vsql_vector.l2_distance(v, '[1,0.5,0,0]') LIMIT 3;
+
+DROP TABLE t;
+UNINSTALL EXTENSION vsql_vector;

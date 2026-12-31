@@ -1,0 +1,191 @@
+# restart
+INSTALL EXTENSION vsql_vector;
+CREATE TABLESPACE ts1 ADD DATAFILE 'ts1.ibd';
+SET GLOBAL innodb_print_ddl_logs = ON;
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(256)) TABLESPACE ts1;
+SELECT COUNT(*) FROM t;
+COUNT(*)
+1000
+#
+# The index is large enough for the size checks to see it
+#
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+id
+7
+ALTER TABLE t DROP INDEX idx_v;
+index_is_large
+1
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+#
+# Crash after CREATE INDEX built the index, before it commits: the
+# segments and the B-tree are freed by the replay
+#
+SET SESSION debug = '+d,ib_commit_inplace_crash_1';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(256) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+SET SESSION debug = '+d,ib_commit_inplace_crash_1';
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW CREATE TABLE t;
+Table	Create Table
+t	CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `v` vsql_vector.SVECTOR(256) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+) /*!50100 TABLESPACE `ts1` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+# The space of the failed builds is reused
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+not_grown
+1
+id
+7
+#
+# Crash during DROP INDEX of a large index, before it commits
+#
+SET SESSION debug = '+d,ib_commit_inplace_crash_1';
+ALTER TABLE t DROP INDEX idx_v;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+id
+7
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 0
+FREE tree replays: 0
+#
+# Crash after DROP INDEX of a large index committed, before the post DDL
+# step
+#
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+ALTER TABLE t DROP INDEX idx_v;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 1
+  freed 2 segments
+FREE tree replays: 1
+# The space of the dropped index is reused
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+not_grown
+1
+#
+# Crash after a rebuild filled the new table, before it commits. A committed
+# rebuild first makes room for two copies of the table.
+#
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+ALTER TABLE t FORCE, ALGORITHM=INPLACE;
+# ALGORITHM=INPLACE
+SET SESSION debug = '+d,innodb_alter_commit_crash_before_commit';
+ALTER TABLE t FORCE, ALGORITHM=INPLACE;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 2 segments
+  freed 1 segments
+FREE tree replays: 2
+# ALGORITHM=COPY
+SET SESSION debug = '+d,crash_copy_before_commit';
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 2 segments
+  freed 1 segments
+FREE tree replays: 2
+SELECT COUNT(*) FROM t;
+COUNT(*)
+1000
+id
+7
+# The space of the failed rebuilds is reused
+ALTER TABLE t FORCE, ALGORITHM=COPY;
+not_grown
+1
+#
+# Crash after DROP TABLE of a large table committed, before the post DDL
+# step
+#
+SET SESSION debug = '+d,ddl_log_before_post_ddl';
+DROP TABLE t;
+ERROR HY000: Lost connection to MySQL server during query
+# restart: --innodb-print-ddl-logs=ON
+SHOW TABLES LIKE 't';
+Tables_in_test (t)
+SET SESSION debug = '+d,skip_dd_table_access_check';
+SELECT COUNT(*) AS ddl_log_rows FROM mysql.innodb_ddl_log;
+ddl_log_rows
+0
+SET SESSION debug = '-d,skip_dd_table_access_check';
+Segment frees: 2
+  freed 1 segments
+  freed 2 segments
+FREE tree replays: 2
+# The space of the dropped table is reused
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(256)) TABLESPACE ts1;
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+not_grown
+1
+DROP TABLE t;
+#
+# DROP INDEX in a file-per-table tablespace frees the segments, as the
+# tablespace stays
+#
+CREATE TABLE t (id INT PRIMARY KEY, v SVECTOR(256));
+CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96);
+ALTER TABLE t DROP INDEX idx_v;
+Segment frees: 1
+  freed 2 segments
+Segment frees: 2
+  freed 2 segments
+  freed 2 segments
+not_grown
+1
+DROP TABLE t;
+# Cleanup
+SET GLOBAL innodb_print_ddl_logs = OFF;
+DROP TABLESPACE ts1;
+UNINSTALL EXTENSION vsql_vector;
