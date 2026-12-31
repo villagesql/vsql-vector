@@ -1,4 +1,3 @@
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 # --- A default profile is omitted; a non-default one is rendered ---
 CREATE TABLE t1 (
@@ -123,4 +122,3 @@ rt	k3	0	c	vsql_vector	0.0.1	hnsw_inner_product
 # ... and here
 DROP TABLE rt;
 UNINSTALL EXTENSION vsql_vector;
-RESET PERSIST vsql_allow_preview_extensions;

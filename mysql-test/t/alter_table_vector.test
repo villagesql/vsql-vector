@@ -5,9 +5,6 @@ if (!$algo) {
   let $algo = DEFAULT;
 }
 
-# The default differs between servers, so the test restores the value it found.
---let $saved_allow_preview = `SELECT @@vsql_allow_preview_extensions`
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 
 CREATE TABLE t1 (
@@ -71,7 +68,3 @@ SELECT id, name FROM t1 ORDER BY id;
 DROP TABLE t1;
 
 UNINSTALL EXTENSION vsql_vector;
---disable_query_log
---eval SET PERSIST vsql_allow_preview_extensions = $saved_allow_preview
---enable_query_log
-RESET PERSIST vsql_allow_preview_extensions;

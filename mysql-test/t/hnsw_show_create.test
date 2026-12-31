@@ -1,9 +1,6 @@
 # SHOW CREATE TABLE rendering for custom (extended) indexes: the index type,
 # the per-key-part profile, and the WITH parameters.
 
-# The default differs between servers, so the test restores the value it found.
---let $saved_allow_preview = `SELECT @@vsql_allow_preview_extensions`
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 
 --echo # --- A default profile is omitted; a non-default one is rendered ---
@@ -76,7 +73,3 @@ if ($SCT != $SCT_)
 DROP TABLE rt;
 
 UNINSTALL EXTENSION vsql_vector;
---disable_query_log
---eval SET PERSIST vsql_allow_preview_extensions = $saved_allow_preview
---enable_query_log
-RESET PERSIST vsql_allow_preview_extensions;

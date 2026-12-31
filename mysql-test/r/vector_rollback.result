@@ -1,4 +1,3 @@
-SET PERSIST vsql_allow_preview_extensions = ON;
 INSTALL EXTENSION vsql_vector;
 # Create table with two SVECTOR columns
 CREATE TABLE vector_rollback_test (
@@ -188,4 +187,3 @@ id	name	vec1_str	vec2_str	value
 DROP TABLE vector_rollback_test;
 # SVECTOR rollback test completed
 UNINSTALL EXTENSION vsql_vector;
-RESET PERSIST vsql_allow_preview_extensions;
