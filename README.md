@@ -2,9 +2,9 @@
 
 # VillageSQL Vector Extension
 
-An extension for VillageSQL Server that adds a vector data type with external columnar storage (SVECTOR), enabling efficient vector operations and laying the foundation for future ANN search and indexing.
+An extension for VillageSQL Server that adds a vector data type with external columnar storage (SVECTOR), enabling efficient vector operations, and an HNSW index for approximate nearest-neighbor search.
 
-> **This extension is under active development and is not stable.** It depends on [VillageSQL experimental extension APIs](https://villagesql.com/docs/mysql-8.4/0.0.5-dev/extension-api-reference#experimental-apis) that are subject to breaking changes without notice. It is not recommended for production use.
+> **This extension is under active development and is not stable.** It depends on [VillageSQL preview extension APIs](https://villagesql.com/docs/en/extensions/build/preview-capabilities) that are subject to breaking changes without notice. It is not recommended for production use.
 
 ## Features
 
@@ -12,6 +12,7 @@ An extension for VillageSQL Server that adds a vector data type with external co
 - **Distance Functions**: L1 (Manhattan) and L2 (Euclidean) distance metrics
 - **Similarity Functions**: Inner product, and angular distance via cosine distance
 - **Utility Functions**: Norm computation, dimension query, hex dump, and formatted output
+- **HNSW Index**: Approximate nearest-neighbor search for `ORDER BY <distance>(col, query) LIMIT k`
 - **Native InnoDB Integration**: Columnar storage implemented via VillageSQL/InnoDB exposed storage APIs, inheriting ACID guarantees, MVCC, and buffer pool–based caching
 - **Efficient Storage**: External columnar storage with heap-style organization (non-clustered), providing stable vector addresses suitable for ANN index structures
 - **High Performance**: C++ implementation with bitmap-managed slot arrays and insert load distribution across pages via multiple free lists
@@ -21,7 +22,7 @@ An extension for VillageSQL Server that adds a vector data type with external co
 ### Build from Source
 
 #### Prerequisites
-- VillageSQL build tree (specified via `VillageSQL_BUILD_DIR`)
+- VillageSQL build tree (specified via `VillageSQL_BUILD_DIR`), built from the `main` branch. The HNSW index depends on server changes that are not in the 0.0.8 release.
 - CMake 3.16 or higher
 - C++17 compatible compiler
 
@@ -126,22 +127,12 @@ SELECT L2_DISTANCE(a.vec, b.vec) AS dist
 FROM embeddings a, embeddings b
 WHERE a.id = 1 AND b.id = 2;
 
--- Nearest-neighbour search by L1 distance (full table scan)
--- Note: HNSW index support is planned; today this performs a sequential scan.
--- The query vector is stored in a table row and joined in as a workaround
--- for the current limitation on inline constant vectors (see Known Limitations).
-SELECT id, L1_DISTANCE(vec, query.ref_vec) AS dist
-FROM embeddings,
-     (SELECT vec AS ref_vec FROM embeddings WHERE id = 1) AS query
+-- Nearest-neighbor search by L1 distance (reads every row; see HNSW Index)
+SELECT id, L1_DISTANCE(vec, '[1.0, 2.0, 3.0, 4.0]') AS dist
+FROM embeddings
 ORDER BY dist ASC
 LIMIT 2;
 -- Expected result: id=1 dist=0, id=2 dist=1
-
--- TODO: once inline constant vector support is added, the intended syntax is:
--- SELECT id, L1_DISTANCE(vec, '[1.0, 2.0, 3.0, 4.0]') AS dist
--- FROM embeddings
--- ORDER BY dist ASC
--- LIMIT 2;
 
 -- Update a vector value
 UPDATE embeddings SET vec = '[0.5, 0.5, 0.5, 0.5]' WHERE id = 1;
@@ -150,9 +141,74 @@ UPDATE embeddings SET vec = '[0.5, 0.5, 0.5, 0.5]' WHERE id = 1;
 DELETE FROM embeddings WHERE id = 2;
 ```
 
+### HNSW Index (preview)
+
+An HNSW index answers nearest-neighbor queries without reading every row. Its
+results are approximate: a query can miss a row that is among the true nearest.
+
+```sql
+CREATE TABLE items (
+    id   INT PRIMARY KEY,
+    emb  SVECTOR(4) NOT NULL
+) ENGINE=InnoDB;
+CREATE INDEX idx_emb ON items (emb) USING EXTENDED(vsql_vector.hnsw);
+
+INSERT INTO items VALUES (1, '[1.0, 2.0, 3.0, 4.0]'), (2, '[1.0, 2.0, 3.0, 5.0]'),
+  (3, '[1.0, 2.0, 5.0, 4.0]'), (4, '[2.0, 4.0, 6.0, 8.0]'), (5, '[9.0, 8.0, 7.0, 6.0]');
+
+SELECT id FROM items ORDER BY L2_DISTANCE(emb, '[1.0, 2.0, 3.0, 4.0]') LIMIT 3;
+```
+
+`EXPLAIN` shows `knn_scan` on `idx_emb` when the index serves the query. The
+query must order by the distance function alone, ascending, with a `LIMIT`. A
+`WHERE` clause can make the optimizer use another index, such as the primary
+key, in place of the HNSW index.
+
+Each index serves one distance function. To choose it, write a profile name
+after the column name (the default is `hnsw_l2`):
+
+| Profile | Serves |
+|---|---|
+| `hnsw_l2` | `ORDER BY L2_DISTANCE(col, q) LIMIT k` |
+| `hnsw_l1` | `ORDER BY L1_DISTANCE(col, q) LIMIT k` |
+| `hnsw_cosine` | `ORDER BY COSINE_DISTANCE(col, q) LIMIT k` |
+
+For example, use this statement in place of the first `CREATE INDEX idx_emb`
+statement:
+
+```sql
+CREATE INDEX idx_emb ON items (emb hnsw_cosine) USING EXTENDED(vsql_vector.hnsw);
+```
+
+A `hnsw_inner_product` profile also exists, but queries do not use it yet.
+
+Index options go in a `WITH (...)` clause of the `CREATE INDEX` statement:
+
+| Option | Default | Range | What it controls |
+|---|---|---|---|
+| `m` | 16 | 2 to 128 | Most neighbors of each node (2 × `m` on the bottom level) |
+| `ef_construction` | 200 | `m` to 32 × `m` | Search breadth while building the graph |
+
+With `m` below 7, also set `ef_construction`, because its default of 200 is
+above 32 × `m`.
+
+```sql
+CREATE INDEX idx_emb ON items (emb) USING EXTENDED(vsql_vector.hnsw)
+  WITH (m = 16, ef_construction = 200);
+```
+
+At query time, the session variable `vsql_vector.ef_search` (default 40, 1 to
+65536) sets the search breadth. A higher value finds more of the true nearest
+rows and takes longer. The index never uses a value below the query's `LIMIT`.
+
+```sql
+SET SESSION vsql_vector.ef_search = 100;
+```
+
 ### Known Limitations
 
-- **Inline constant vectors**: Using `SVECTOR::FROM_STRING(...)` as a direct function argument (e.g., `SVECTOR_DISTANCE_L2(col, SVECTOR::FROM_STRING('[1,2,3,4]'))`) currently fails because constant folding for parameterized custom types is not yet supported. As a workaround, store the query vector in a table row and join against it (as shown in the nearest-neighbour example above).
+- **Create the HNSW index on an empty table, then insert.** `CREATE INDEX` on a table that already has rows is not supported. On a debug build of the server, it stops the server with an InnoDB assertion.
+- **A bad index option fails with a generic error**: `ERROR 3219 (HY000): InnoDB: Custom type operation failed. See server error log for details.` The reason, such as `M must be at least 2, got 1`, is only in the server error log.
 
 ## Testing
 
@@ -262,6 +318,7 @@ vsql-vector/
 │   ├── native_vector.h      # Vector type definitions and distance functions
 │   ├── native_vector.cc     # Encoding/decoding implementations
 │   ├── vector.cc            # VDF implementations and extension registration
+│   ├── index/hnsw/          # HNSW index: graph, levels, and index storage
 │   └── storage/
 │       ├── storage.h        # ColumnStorage class declarations
 │       ├── storage.cc       # Insert/delete/purge/fetch operations
@@ -283,11 +340,6 @@ vsql-vector/
 ├── manifest.json            # VEB package manifest
 └── CMakeLists.txt           # Build configuration
 ```
-
-## Roadmap
-
-- [ ] Support for inline constant vectors and bound parameter vectors in distance functions
-- [ ] HNSW index for approximate nearest-neighbour (ANN) search
 
 ## Reporting Bugs and Requesting Features
 

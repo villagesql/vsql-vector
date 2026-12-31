@@ -24,7 +24,7 @@ make install
 
 The build process:
 1. Uses CMake with `FindVillageSQL.cmake` to locate the VillageSQL Extension SDK
-2. Compiles C++ source files into shared library `vsql-vector.so`
+2. Compiles C++ source files into the shared library target `svector` (`CMakeLists.txt`)
 3. Packages library with `manifest.json` into `vsql_vector.veb` archive using `VEF_CREATE_VEB()`
 4. Optionally installs VEB to `veb_output_directory` in the VillageSQL build tree
 
@@ -40,7 +40,8 @@ Also builds `svector_page_dump`, a standalone diagnostic tool for inspecting SVE
 ## Architecture
 
 **Core Components:**
-- `src/vector.cc` - All VDF implementations, type registration via `VEF_GENERATE_ENTRY_POINTS()`
+- `src/vector.cc` - All VDF implementations, type and index registration via `VEF_GENERATE_ENTRY_POINTS()`
+- `src/index/hnsw/` - HNSW index: graph, levels, and index storage
 - `src/native_vector.h` / `src/native_vector.cc` - Native vector type, encoding/decoding, distance functions
 - `src/storage/storage.h` / `src/storage/storage.cc` - Column storage context and insert/delete/fetch operations
 - `src/storage/root_page.h` / `src/storage/root_page.cc` - Root page structure, free slot management, page linking
@@ -54,8 +55,7 @@ The extension uses the VillageSQL Extension Framework's fluent builder API to re
 - Vector SQL functions
 
 **Available Functions:**
-- `SVECTOR(dims)` - Create a vector with specified dimensions
-- `SVECTOR_DISTANCE(v1, v2, metric)` - Compute distance between vectors (L1, L2, cosine, inner product)
+The SQL functions are registered in `VEF_GENERATE_ENTRY_POINTS()` at the end of `src/vector.cc`. The HNSW index type and its profiles are defined in the "HNSW index type, profiles, and capabilities" section of the same file. Read the lists there.
 
 **SVECTOR Type:**
 - Fixed-dimension float32 vector stored in external columnar pages
@@ -97,4 +97,4 @@ perl mysql-test-run.pl --suite=/path/to/vsql-vector/mysql-test --veb-source-dir=
 
 The extension registers a custom `SVECTOR` type and all functions automatically when loaded. The VEB package contains:
 - `manifest.json` - Extension metadata
-- `lib/vsql-vector.so` - Shared library with VDF implementations
+- The shared library built from the `svector` target, with the VDF implementations
