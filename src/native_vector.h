@@ -218,10 +218,14 @@ static V_FUNC_ALWAYS_INLINE double dist_squared_l2(const Data *v1,
   const float *b = v2->data;
   const float *end = a + v1->dim;
 
+  // Accumulate in float, the stored element type, so the sum vectorizes at
+  // the full float lane width. An overflow gives +inf, which still orders as
+  // the largest distance.
+  //
   // Use pointer iteration (helps vectorization)
-  double result = 0.0;
+  float result = 0.0f;
   for (; a != end; ++a, ++b) {
-    double diff = double(*a) - double(*b);
+    float diff = *a - *b;
     result += diff * diff;
   }
   return result;
