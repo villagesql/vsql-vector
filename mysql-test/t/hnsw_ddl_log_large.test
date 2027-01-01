@@ -9,6 +9,8 @@
 # CHECK TABLE is not run while the table has an HNSW index: the server does not
 # support it on a custom index and marks the index as corrupted.
 
+# Under TSan the test runs past MTR's timeout.
+--source include/not_tsan.inc
 --source ddl_log_init.inc
 
 --let $create_idx = CREATE INDEX idx_v ON t (v) USING EXTENDED(vsql_vector.hnsw) WITH (M = 96, ef_construction = 96)
